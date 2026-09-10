@@ -1,7 +1,9 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import bcrypt from "bcryptjs";
 import {
+	ADMIN_SESSION_COOKIE,
 	authExports,
+	getAuthenticatedAdminUsername,
 	type AdminAuthEnv,
 } from "../server/auth/adminSession";
 
@@ -100,12 +102,18 @@ describe("createSessionToken & verifySessionToken", () => {
 		expect(user).toBeNull();
 	});
 
-	it("should expire tokens after max age", async () => {
-		// Use a secret that's valid
-		const token = await createSessionToken("admin", mockEnv);
-		// Token has 4h expiry by default
-		const user = await getSessionUser(token, mockEnv);
-		expect(user).toBe("admin");
+	it("should reject expired tokens (max age 4h)", async () => {
+		vi.useFakeTimers();
+		try {
+			vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));
+			const token = await createSessionToken("admin", mockEnv);
+			// 前进 5 小时（超过 4 小时有效期）
+			vi.setSystemTime(new Date("2026-01-01T05:00:00Z"));
+			const user = await getSessionUser(token, mockEnv);
+			expect(user).toBeNull();
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it("should return null for invalid token format", async () => {
@@ -127,5 +135,58 @@ describe("buildSessionCookie", () => {
 	it("should include Secure flag when secure=true", () => {
 		const cookie = buildSessionCookie("test-token", true);
 		expect(cookie).toContain("Secure");
+	});
+});
+
+describe("getAuthenticatedAdminUsername fail-closed", () => {
+	const secret = "test-secret-key-for-hmac";
+
+	async function reqWithToken() {
+		const token = await createSessionToken("admin", { SESSION_SECRET: secret });
+		return new Request("https://example.com/admin", {
+			headers: { Cookie: `${ADMIN_SESSION_COOKIE}=${token}` },
+		});
+	}
+
+	function envWithDb(db: unknown) {
+		return { SESSION_SECRET: secret, DB: db } as never;
+	}
+
+	it("DB 查询异常 → 拒绝", async () => {
+		const db = {
+			prepare() {
+				throw new Error("D1 down");
+			},
+		};
+		expect(
+			await getAuthenticatedAdminUsername(await reqWithToken(), envWithDb(db)),
+		).toBeNull();
+	});
+
+	it("管理员不存在 → 拒绝", async () => {
+		const db = {
+			prepare: () => ({ bind: () => ({ first: async () => null }) }),
+		};
+		expect(
+			await getAuthenticatedAdminUsername(await reqWithToken(), envWithDb(db)),
+		).toBeNull();
+	});
+
+	it("管理员被禁用 → 拒绝", async () => {
+		const db = {
+			prepare: () => ({ bind: () => ({ first: async () => ({ enabled: 0 }) }) }),
+		};
+		expect(
+			await getAuthenticatedAdminUsername(await reqWithToken(), envWithDb(db)),
+		).toBeNull();
+	});
+
+	it("管理员启用 → 通过", async () => {
+		const db = {
+			prepare: () => ({ bind: () => ({ first: async () => ({ enabled: 1 }) }) }),
+		};
+		expect(
+			await getAuthenticatedAdminUsername(await reqWithToken(), envWithDb(db)),
+		).toBe("admin");
 	});
 });
