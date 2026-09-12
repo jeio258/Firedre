@@ -165,6 +165,8 @@ function initialActive(categoryName: string): {
 </style>
 
 <script>
+  import { isTabletOrBelowViewport } from "@/utils/breakpoints";
+
   let delayedCategoryBarScrollTimer: number | undefined;
 
   function getCategoryBarState(bar: HTMLElement, currentUrl: URL) {
@@ -254,7 +256,7 @@ function initialActive(categoryName: string): {
 
   function shouldDeferCategoryScroll(bar: HTMLElement, currentUrl: URL) {
     const { isHome } = getCategoryBarState(bar, currentUrl);
-    const isMobile = window.innerWidth < 1024;
+    const isMobile = isTabletOrBelowViewport();
     const isBannerMode =
       document.documentElement.getAttribute("data-wallpaper-mode") === "banner";
     return isMobile && isBannerMode && !isHome;
@@ -351,8 +353,17 @@ function initialActive(categoryName: string): {
       scroll.scrollLeft += e.deltaY;
     }, { passive: false });
 
-    scroll.addEventListener("scroll", updateScrollHint);
-    window.addEventListener("resize", updateScrollHint);
+    // scroll/resize 高频触发，rAF 合帧后再更新渐隐提示
+    let hintRaf = 0;
+    const scheduleHintUpdate = () => {
+      if (hintRaf) return;
+      hintRaf = requestAnimationFrame(() => {
+        hintRaf = 0;
+        updateScrollHint();
+      });
+    };
+    scroll.addEventListener("scroll", scheduleHintUpdate, { passive: true });
+    window.addEventListener("resize", scheduleHintUpdate);
     updateScrollHint();
   }
 
@@ -400,7 +411,7 @@ function initialActive(categoryName: string): {
       updateCategoryBar();
       initScrollFeatures();
     });
-    document.addEventListener("swup:contentReplaced", () => {
+    document.addEventListener("astro:page-load", () => {
       updateCategoryBar();
 
       requestAnimationFrame(() => {

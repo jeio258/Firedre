@@ -108,7 +108,13 @@ dynamic-feed {
 	background: transparent;
 	color: rgb(0 0 0 / 90%);
 	padding: 0.625rem 1rem 0.625rem 2.75rem;
-	font-size: 0.9rem;
+	font-size: 1rem;
+}
+
+@media (min-width: 768px) {
+	.dynamic-search input {
+		font-size: 0.9rem;
+	}
 }
 
 .dynamic-search input:focus {
@@ -219,8 +225,10 @@ dynamic-feed {
 	text-decoration: none;
 }
 
-.dynamic-author:hover {
-	color: var(--primary);
+@media (hover: hover) {
+	.dynamic-author:hover {
+		color: var(--primary);
+	}
 }
 
 .dynamic-identity strong {
@@ -249,8 +257,10 @@ dynamic-feed {
 	text-decoration: none;
 }
 
-.dynamic-time:hover {
-	color: var(--primary);
+@media (hover: hover) {
+	.dynamic-time:hover {
+		color: var(--primary);
+	}
 }
 
 .dynamic-location {
@@ -611,11 +621,16 @@ dynamic-feed {
 	font-size: 0.85rem;
 }
 
-.dynamic-comment-toggle:hover,
 .dynamic-comment-toggle:focus-visible,
 .dynamic-inline-comments[data-expanded="true"] .dynamic-comment-toggle {
 	background: transparent;
 	color: var(--primary);
+}
+@media (hover: hover) {
+	.dynamic-comment-toggle:hover {
+		background: transparent;
+		color: var(--primary);
+	}
 }
 
 .dynamic-comment-chevron {
@@ -742,8 +757,10 @@ dynamic-feed {
 	color: rgb(255 255 255 / 90%);
 }
 
-:root.dark .dynamic-author:hover {
-	color: var(--primary);
+@media (hover: hover) {
+	:root.dark .dynamic-author:hover {
+		color: var(--primary);
+	}
 }
 
 :root.dark .dynamic-search input,
@@ -770,7 +787,7 @@ body.wallpaper-transparent .dynamic-year-select select option {
 	background: var(--card-bg);
 }
 
-@media (max-width: 768px) {
+@media (max-width: 767.98px) {
 	.dynamic-content,
 	.dynamic-gallery,
 	.dynamic-inline-comments {

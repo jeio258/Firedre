@@ -6,6 +6,10 @@ import {
 } from "@/constants/constants";
 import type { WALLPAPER_MODE } from "@/types/config";
 import { isBannerMode } from "@/utils/banner-utils";
+import {
+	isMobileViewport,
+	isTabletOrBelowViewport,
+} from "@/utils/breakpoints";
 import { scheduleContentOverflowEnhancements } from "@/utils/content-overflow-utils";
 import { initializeFloatingPanels } from "@/utils/floating-panel-utils";
 import {
@@ -84,6 +88,13 @@ function registerSwupHooks(): void {
 
 			document.documentElement.style.setProperty("--content-delay", "0ms");
 
+			// 软导航开始即关闭全部浮动面板，避免移动菜单等残留遮挡新页
+			document
+				.querySelectorAll<HTMLElement>("[data-floating-panel]")
+				.forEach((panel) => {
+					panel.classList.add("float-panel-closed");
+				});
+
 			// 同页链接点击不需要过渡保护
 			const targetHref = el.getAttribute("href") || "";
 			const targetPathname = (() => {
@@ -130,21 +141,6 @@ function registerSwupHooks(): void {
 				import("@/utils/icon-loader").then(({ initIconLoader }) => {
 			initIconLoader();
 		});
-
-		// 检查当前页面是否为文章页面（有TOC元素）
-		const tocWrapper = document.getElementById("toc-wrapper");
-		const isArticlePage = tocWrapper !== null;
-
-		// 只在文章页面重新初始化桌面端 TOC 组件
-		if (isArticlePage) {
-			const tocElement = document.querySelector("table-of-contents");
-			const tocInit = tocElement?.init;
-			if (tocElement && typeof tocInit === "function") {
-				setTimeout(() => {
-					tocInit();
-				}, 100);
-			}
-		}
 
 		const navbar = document.getElementById("navbar");
 		if (navbar) {
@@ -208,7 +204,7 @@ function registerSwupHooks(): void {
 		}
 
 		// 在移动端禁用文章列表容器的过渡动画，防止与主内容区位置变化冲突
-		if (window.innerWidth < 1024) {
+		if (isTabletOrBelowViewport()) {
 			const postListContainer = document.getElementById("post-list-container");
 			if (postListContainer) {
 				postListContainer.style.transition = "none";
@@ -220,12 +216,7 @@ function registerSwupHooks(): void {
 			heightExtend.classList.remove("hidden");
 		}
 
-		const toc = document.getElementById("toc-wrapper");
-		if (toc) {
-			toc.classList.add("toc-not-ready");
-		}
-
-		const shouldUseSmoothScroll = window.innerWidth >= 768;
+		const shouldUseSmoothScroll = !isMobileViewport();
 		if (shouldUseSmoothScroll) {
 			window.scrollTo({
 				top: 0,
@@ -256,7 +247,7 @@ function registerSwupHooks(): void {
 		);
 
 		// 在移动端恢复文章列表容器的过渡动画（在主内容区位置动画完成后）
-		const isMobile = window.innerWidth < 1024;
+		const isMobile = isTabletOrBelowViewport();
 		if (isMobile) {
 			setTimeout(() => {
 				const postListContainer = document.getElementById(
@@ -316,11 +307,6 @@ function registerSwupHooks(): void {
 			const heightExtend = document.getElementById("page-height-extend");
 			if (heightExtend) {
 				heightExtend.classList.add("hidden");
-			}
-
-						const toc = document.getElementById("toc-wrapper");
-			if (toc) {
-				toc.classList.remove("toc-not-ready");
 			}
 
 			// 移除页面切换保护，恢复过渡动画

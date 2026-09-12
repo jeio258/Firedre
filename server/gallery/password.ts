@@ -1,8 +1,21 @@
 import type { CloudflareEnv } from "../../types/env";
+import { chunkArray, uniqueNonEmpty } from "../utils/collections";
 
 // 口令静态保护：以 SESSION_SECRET 派生密钥做 AES-GCM 加密后落库，
 // D1 数据单独泄露不再直接暴露口令；历史明文值兼容读取（前缀区分），无 secret 时回退明文。
 const CIPHER_PREFIX = "enc1:";
+
+// 解密失败哨兵（密钥缺失/密文损坏）：读取方按“已上锁”处理，避免静默放行
+export const ALBUM_PASSWORD_DECRYPT_FAILED = "__firedre_decrypt_failed__";
+
+let decryptFailureWarned = false;
+function warnDecryptFailure(): void {
+	if (decryptFailureWarned) return;
+	decryptFailureWarned = true;
+	console.warn(
+		"[gallery] 相册口令解密失败，已按上锁处理：请检查 SESSION_SECRET 配置或密文数据",
+	);
+}
 
 const keyCache = globalThis as {
 	__FIREDRE_ALBUM_KEY__?: { secret: string; key: Promise<CryptoKey> };
@@ -19,12 +32,24 @@ function getCipherKey(env: CloudflareEnv): Promise<CryptoKey | null> {
 	const cached = keyCache.__FIREDRE_ALBUM_KEY__;
 	if (cached && cached.secret === secret) return cached.key;
 	const key = (async () => {
-		const material = new TextEncoder().encode(`album-pwd:${secret}`);
-		const digest = await crypto.subtle.digest("SHA-256", material);
-		return crypto.subtle.importKey("raw", digest, { name: "AES-GCM" }, false, [
-			"encrypt",
-			"decrypt",
-		]);
+		try {
+			const material = new TextEncoder().encode(`album-pwd:${secret}`);
+			const digest = await crypto.subtle.digest("SHA-256", material);
+			return await crypto.subtle.importKey(
+				"raw",
+				digest,
+				{ name: "AES-GCM" },
+				false,
+				["encrypt", "decrypt"],
+			);
+		} catch (e) {
+			// 派生失败不缓存 rejected Promise，避免后续请求恒败
+			if (keyCache.__FIREDRE_ALBUM_KEY__?.secret === secret) {
+				delete keyCache.__FIREDRE_ALBUM_KEY__;
+			}
+			console.warn("[gallery] 相册口令密钥派生失败", e);
+			return null;
+		}
 	})();
 	keyCache.__FIREDRE_ALBUM_KEY__ = { secret, key };
 	return key;
@@ -65,9 +90,15 @@ async function decryptPassword(
 ): Promise<string> {
 	if (!stored.startsWith(CIPHER_PREFIX)) return stored;
 	const key = await getCipherKey(env);
-	if (!key) return "";
+	if (!key) {
+		warnDecryptFailure();
+		return ALBUM_PASSWORD_DECRYPT_FAILED;
+	}
 	const [, ivB64, ctB64] = stored.split(":");
-	if (!ivB64 || !ctB64) return "";
+	if (!ivB64 || !ctB64) {
+		warnDecryptFailure();
+		return ALBUM_PASSWORD_DECRYPT_FAILED;
+	}
 	try {
 		const plain = await crypto.subtle.decrypt(
 			{ name: "AES-GCM", iv: fromB64(ivB64) },
@@ -76,7 +107,8 @@ async function decryptPassword(
 		);
 		return new TextDecoder().decode(plain);
 	} catch {
-		return "";
+		warnDecryptFailure();
+		return ALBUM_PASSWORD_DECRYPT_FAILED;
 	}
 }
 
@@ -98,12 +130,10 @@ export async function getAlbumPasswordsMap(
 	slugs: string[],
 ): Promise<Map<string, string>> {
 	const map = new Map<string, string>();
-	const valid = [...new Set(slugs.filter(Boolean))];
+	const valid = uniqueNonEmpty(slugs);
 	if (!valid.length) return map;
 
-	const CHUNK = 100;
-	for (let i = 0; i < valid.length; i += CHUNK) {
-		const chunk = valid.slice(i, i + CHUNK);
+	for (const chunk of chunkArray(valid)) {
 		const placeholders = chunk.map(() => "?").join(",");
 		const { results } = await env.DB.prepare(
 			`SELECT album_slug, password FROM album_passwords WHERE album_slug IN (${placeholders})`,
@@ -125,9 +155,9 @@ export async function setAlbumPassword(
 	if (!slug) return;
 	const trimmed = String(password || "").trim();
 	if (!trimmed) {
-		await env.DB.prepare(
-			"DELETE FROM album_passwords WHERE album_slug = ?",
-		).bind(slug).run();
+		await env.DB.prepare("DELETE FROM album_passwords WHERE album_slug = ?")
+			.bind(slug)
+			.run();
 		return;
 	}
 	const stored = await encryptPassword(env, trimmed);
@@ -145,7 +175,7 @@ export async function deleteAlbumPassword(
 	slug: string,
 ): Promise<void> {
 	if (!slug) return;
-	await env.DB.prepare(
-		"DELETE FROM album_passwords WHERE album_slug = ?",
-	).bind(slug).run();
+	await env.DB.prepare("DELETE FROM album_passwords WHERE album_slug = ?")
+		.bind(slug)
+		.run();
 }

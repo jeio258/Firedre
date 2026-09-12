@@ -1,5 +1,3 @@
-
-
 import bcrypt from "bcryptjs";
 import type { CloudflareEnv } from "../../types/env";
 import { constantTimeEqual } from "../utils/timingSafe";
@@ -12,11 +10,10 @@ export const ADMIN_SESSION_MAX_AGE = 60 * 60 * 4; // 4 hours
 export const BCRYPT_ROUNDS = 10;
 
 export interface AdminAuthEnv {
-
 	SESSION_SECRET?: string;
 }
 
-function getSecret(env: AdminAuthEnv): string {
+export function getSecret(env: AdminAuthEnv): string {
 	const secret = env.SESSION_SECRET?.trim();
 	if (!secret) {
 		throw new Error(
@@ -87,7 +84,13 @@ export async function verifySessionToken(token: string, env: AdminAuthEnv) {
 }
 
 export async function getSessionUser(token: string, env: AdminAuthEnv) {
-	const secret = getSecret(env);
+	let secret: string;
+	try {
+		secret = getSecret(env);
+	} catch {
+		// secret 缺失时 GET 侧降级为未认证，避免公开路由 500；登录侧保留显式报错
+		return null;
+	}
 	if (!secret || !token) return null;
 
 	const [payload, sig] = token.split(".");
@@ -116,7 +119,14 @@ export function getCookieValue(
 
 	for (const part of cookieHeader.split(";")) {
 		const [rawKey, ...rest] = part.trim().split("=");
-		if (rawKey === name) return decodeURIComponent(rest.join("="));
+		if (rawKey !== name) continue;
+		const raw = rest.join("=");
+		try {
+			return decodeURIComponent(raw);
+		} catch {
+			// 非法编码序列回退原值，避免坏 Cookie 触发 500
+			return raw;
+		}
 	}
 
 	return null;
@@ -204,13 +214,3 @@ export async function verifyAdminRequest(
 ) {
 	return Boolean(await getAuthenticatedAdminUsername(request, env));
 }
-
-export const authExports = {
-	getSecret,
-	isBcryptHash,
-	createSessionToken,
-	verifySessionToken,
-	getSessionUser,
-	buildSessionCookie,
-	buildClearSessionCookie,
-};

@@ -1,11 +1,8 @@
-
-
-import type {
-	AlbumDetailFrontmatter,
-	AlbumSource,
-} from "../../types/album";
+import type { AlbumDetailFrontmatter, AlbumSource } from "../../types/album";
 import type { CloudflareEnv } from "../../types/env";
+import { chunkArray, uniqueNonEmpty } from "../utils/collections";
 import { runDbBatch } from "../utils/dbBatch";
+import { parseStringList } from "../utils/json";
 
 interface AlbumRow {
 	slug: string;
@@ -34,16 +31,6 @@ export interface AlbumD1Data {
 	content: string;
 }
 
-function parseTags(raw: string | null): string[] | undefined {
-	if (!raw) return undefined;
-	try {
-		const parsed = JSON.parse(raw);
-		return Array.isArray(parsed) ? parsed.map(String) : undefined;
-	} catch {
-		return undefined;
-	}
-}
-
 function parseSource(raw: string): AlbumSource {
 	return raw === "webdav" ? "webdav" : "local";
 }
@@ -58,7 +45,7 @@ function buildAlbumFrontmatter(
 		desc: row.desc || undefined,
 		date: row.date || undefined,
 		location: row.location || undefined,
-		tags: parseTags(row.tags),
+		tags: parseStringList(row.tags),
 		encrypted: row.encrypted === 1,
 		source: parseSource(row.source),
 	};
@@ -87,7 +74,10 @@ export async function getAlbumFromD1(
 	if (!row) return null;
 
 	const photos = await loadPhotos(env, slug);
-	return { frontmatter: buildAlbumFrontmatter(row, photos), content: row.content };
+	return {
+		frontmatter: buildAlbumFrontmatter(row, photos),
+		content: row.content,
+	};
 }
 
 export async function getAlbumsFromD1Map(
@@ -95,14 +85,12 @@ export async function getAlbumsFromD1Map(
 	slugs: string[],
 ): Promise<Map<string, AlbumD1Data>> {
 	const map = new Map<string, AlbumD1Data>();
-	const valid = [...new Set(slugs.filter(Boolean))];
+	const valid = uniqueNonEmpty(slugs);
 	if (!valid.length) return map;
 
 	const rows: AlbumRow[] = [];
 	const photos: (AlbumPhotoRow & { album_slug: string })[] = [];
-	const CHUNK = 100;
-	for (let i = 0; i < valid.length; i += CHUNK) {
-		const chunk = valid.slice(i, i + CHUNK);
+	for (const chunk of chunkArray(valid)) {
 		const placeholders = chunk.map(() => "?").join(",");
 		const albumRes = await env.DB.prepare(
 			`SELECT * FROM albums WHERE slug IN (${placeholders})`,
@@ -205,8 +193,10 @@ export async function upsertAlbumToD1(
 	);
 
 	const stmts = [albumUpsert, photoDelete, ...photoInserts];
-	for (let i = 0; i < stmts.length; i += 50) {
-		await runDbBatch(env.DB, stmts.slice(i, i + 50));
+	// D1 batch 原子性以单次 batch 为界：分片越小，跨片失败造成照片残缺的窗口越大；
+	// 100 条（覆盖约 98 张照片的相册）可在单 batch 内完成删除+重建
+	for (let i = 0; i < stmts.length; i += 100) {
+		await runDbBatch(env.DB, stmts.slice(i, i + 100));
 	}
 
 	return { frontmatter: { ...frontmatter, source }, content };

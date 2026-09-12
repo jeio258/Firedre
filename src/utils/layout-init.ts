@@ -23,20 +23,13 @@ import { setupSwupTransitions } from "@/utils/swup-transitions";
 import { initTouchCodeCopyReveal } from "@/utils/touch-copy-utils";
 
 export function initLayout(): void {
-
 	if (window.__fireflyLayoutInit) return;
 	window.__fireflyLayoutInit = true;
 
 	initializeFloatingPanels();
 
-	setClickOutsideToClose("display-setting", [
-		"display-setting",
-		"display-settings-switch",
-	]);
-	setClickOutsideToClose("nav-menu-panel", [
-		"nav-menu-panel",
-		"nav-menu-switch",
-	]);
+	// display-setting / nav-menu-panel / theme-mode-panel 的点击开合与外部关闭
+	// 已由 Navbar 的解析期委托统一处理；此处仅注册委托未覆盖的两个面板
 	setClickOutsideToClose("search-panel", [
 		"search-panel",
 		"search-bar",
@@ -45,10 +38,6 @@ export function initLayout(): void {
 	setClickOutsideToClose("wallpaper-mode-panel", [
 		"wallpaper-mode-panel",
 		"wallpaper-mode-switch",
-	]);
-	setClickOutsideToClose("theme-mode-panel", [
-		"theme-mode-panel",
-		"scheme-switch",
 	]);
 
 	setupSwupTransitions();
@@ -59,38 +48,24 @@ export function initLayout(): void {
 	initScroll();
 	initTouchCodeCopyReveal();
 
-	if (document.readyState === "loading") {
-		document.addEventListener("DOMContentLoaded", () => {
-			scheduleContentOverflowEnhancements();
-		});
-	} else {
+	const onReady = () => {
 		scheduleContentOverflowEnhancements();
-	}
-
-	if (document.readyState === "loading") {
-		document.addEventListener("DOMContentLoaded", () => {
-			updateMainGridCols();
-			updateSidebarComponentsVisibility();
-			initWallpaperMode();
-			initThemeListener();
-			initIconLoader();
-			syncFullscreenStateAfterInit();
-		});
-	} else {
 		updateMainGridCols();
 		updateSidebarComponentsVisibility();
 		initWallpaperMode();
 		initThemeListener();
 		initIconLoader();
 		syncFullscreenStateAfterInit();
+	};
+	if (document.readyState === "loading") {
+		document.addEventListener("DOMContentLoaded", onReady);
+	} else {
+		onReady();
 	}
 
 	initImageLoadFadeIn();
 
 	document.addEventListener("astro:page-load", () => {
-		requestAnimationFrame(initImageLoadFadeIn);
-	});
-	document.addEventListener("swup:contentReplaced", () => {
 		requestAnimationFrame(initImageLoadFadeIn);
 	});
 }
