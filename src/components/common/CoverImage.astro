@@ -57,8 +57,8 @@ const isLocal = !(
 );
 const isPublic = src.startsWith("/");
 
-const imageClass =
-	"w-full h-full object-cover opacity-0 transition-opacity duration-500 ease-out";
+// 封面默认可见：图片渐进渲染 + LQIP 占位，加载完成后仅隐藏 spinner，不经 JS 翻转透明度（消除 LCP 渲染延迟）
+const imageClass = "w-full h-full object-cover";
 const imageStyle = `object-position: ${position};`;
 
 // LQIP 渐变占位
@@ -81,6 +81,14 @@ const remoteReferrerPolicy =
 	!isLocal && shouldAddNoReferrer(isPublic ? url(src) : src)
 		? "no-referrer"
 		: undefined;
+
+// 远程 http(s) 封面走同源代理（按宽度缩放 + 边缘缓存），data:/站点相对路径保持原样
+// 项目 trailingSlash: "always"，路径带斜杠避免 301 跳转
+const remoteSrc = isPublic
+	? url(src)
+	: src.startsWith("http")
+		? url(`/api/cover-proxy/?u=${encodeURIComponent(src)}&w=${widths[0]}`)
+		: src;
 ---
 
 <div
@@ -94,7 +102,7 @@ const remoteReferrerPolicy =
 	<div class="lqip-placeholder absolute inset-0 pointer-events-none" style={lqipProps.style} aria-hidden="true"></div>
 
 	{showLoading && (
-		<div class="loading-spinner absolute inset-0 flex items-center justify-center z-10" style="background-color: var(--card-bg);">
+		<div class="loading-spinner absolute inset-0 flex items-center justify-center z-10">
 			<div class="spinner"></div>
 		</div>
 	)}
@@ -124,13 +132,14 @@ const remoteReferrerPolicy =
 			sizes={sizes}
 			dataCoverImg={true}
 			showLqip={false}
+			fadeIn={false}
 			showOverlay={false}
 		/>
 	)}
 
 	{!isLocal && (
 		<img
-			src={isPublic ? url(src) : src}
+			src={remoteSrc}
 			alt={alt || ""}
 			class={imageClass}
 			style={imageStyle}
@@ -233,6 +242,7 @@ const remoteReferrerPolicy =
 
 			const hideLoading = () => {
 				container.setAttribute('data-loading', 'false');
+				// 默认已可见，此处幂等复位（供 API 重试路径从隐藏态恢复）
 				img.style.opacity = '1';
 				const placeholder = container.querySelector('.lqip-placeholder') as HTMLElement | null;
 				if (placeholder) placeholder.classList.add('loaded');
@@ -240,6 +250,7 @@ const remoteReferrerPolicy =
 
 			const showError = () => {
 				container.setAttribute('data-loading', 'false');
+				img.style.opacity = '0';
 				container.setAttribute('data-error', 'true');
 			};
 
