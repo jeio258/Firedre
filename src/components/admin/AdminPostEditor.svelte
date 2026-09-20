@@ -1,11 +1,11 @@
 <script lang="ts">
-import { onDestroy, onMount, tick } from "svelte";
 import { pinyin } from "pinyin-pro";
+import { onDestroy, onMount, tick } from "svelte";
 import type Vditor from "vditor";
-import { createAdminVditor } from "@/lib/adminVditor";
 import { apiJson } from "@/lib/adminApi";
+import { clearDraft, getDraft } from "@/lib/adminDrafts";
 import { registerSaveAll } from "@/lib/adminSave";
-import { getDraft, clearDraft } from "@/lib/adminDrafts";
+import { createAdminVditor } from "@/lib/adminVditor";
 import Switch from "./Switch.svelte";
 
 function slugifyTitle(title: string): string {
@@ -27,7 +27,10 @@ function slugifyTitle(title: string): string {
 	return parts.filter(Boolean).join("-").replace(/-{2,}/g, "-");
 }
 
-let { slug: initialSlug = "", isNew: initialIsNew = false }: { slug?: string; isNew?: boolean } = $props();
+let {
+	slug: initialSlug = "",
+	isNew: initialIsNew = false,
+}: { slug?: string; isNew?: boolean } = $props();
 
 let title = $state("");
 let published = $state("");
@@ -153,7 +156,7 @@ async function save(targetDraft: boolean) {
 		message = "标题与正文不能为空";
 		messageKind = "err";
 		saving = false;
-		return;
+		return false;
 	}
 	const fm = buildFrontmatter();
 	const source = `---\n${Object.entries(fm)
@@ -165,31 +168,38 @@ async function save(targetDraft: boolean) {
 		.join("\n")}\n---\n\n${content}`;
 
 	try {
-		const data = await apiJson<{ ok?: boolean; slug?: string; message?: string }>(
-			`/api/posts/${encodeURIComponent(slug)}/`,
-			{
-				method: "PUT",
-				headers: { "Content-Type": "text/markdown" },
-				body: source,
-			},
-		);
+		const data = await apiJson<{
+			ok?: boolean;
+			slug?: string;
+			message?: string;
+		}>(`/api/posts/${encodeURIComponent(slug)}/`, {
+			method: "PUT",
+			headers: { "Content-Type": "text/markdown" },
+			body: source,
+		});
 		if (!data.ok) {
 			message = data.message || "保存失败";
 			messageKind = "err";
-			return;
+			return false;
 		}
 		message = targetDraft ? "已保存草稿" : "已发布";
 		messageKind = "ok";
 		clearDraft("文章");
 		if (isNew && data.slug && data.slug !== slug) {
-			history.replaceState({}, "", `/admin/posts/edit/${encodeURIComponent(data.slug)}/`);
+			history.replaceState(
+				{},
+				"",
+				`/admin/posts/edit/${encodeURIComponent(data.slug)}/`,
+			);
 			slug = data.slug;
 			isNew = false;
 		}
 		setTimeout(() => (message = ""), 2200);
+		return true;
 	} catch (e) {
 		message = e instanceof Error ? e.message : "网络错误";
 		messageKind = "err";
+		return false;
 	} finally {
 		saving = false;
 	}
@@ -216,7 +226,14 @@ onMount(async () => {
 		slug?: string;
 		isNew?: boolean;
 	}>("文章");
-	if (d) {
+	// 草稿归属校验：恢复需满足「同为新文章」或「同为编辑态且 slug 一致」。
+	// 新文章场景 slug 会随标题输入自动生成（挂载时为空），不能作为归属依据；
+	// 已存在文章之间靠 slug 区分，防止 A 的未保存内容覆盖 B。
+	const sameContext =
+		d != null && d.isNew === isNew && (isNew || d.slug === slug);
+	if (d && !sameContext) {
+		clearDraft("文章");
+	} else if (d) {
 		if (d.title != null) title = d.title;
 		if (d.published != null) published = d.published;
 		if (d.updated != null) updated = d.updated;
@@ -239,25 +256,29 @@ onMount(async () => {
 		}
 		clearDraft("文章");
 	}
-	return registerSaveAll("文章", () => save(draft), () => ({
-		title,
-		published,
-		updated,
-		category,
-		tagsText,
-		description,
-		image,
-		password,
-		passwordHint,
-		pinned,
-		draft,
-		series,
-		seriesOrder,
-		comment,
-		content: editor ? editor.getValue() : rawContent,
-		slug,
-		isNew,
-	}));
+	return registerSaveAll(
+		"文章",
+		() => save(draft),
+		() => ({
+			title,
+			published,
+			updated,
+			category,
+			tagsText,
+			description,
+			image,
+			password,
+			passwordHint,
+			pinned,
+			draft,
+			series,
+			seriesOrder,
+			comment,
+			content: editor ? editor.getValue() : rawContent,
+			slug,
+			isNew,
+		}),
+	);
 });
 onDestroy(() => vditorThemeObserver?.disconnect());
 </script>

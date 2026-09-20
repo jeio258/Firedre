@@ -356,6 +356,7 @@ let preview = $derived.by(() => {
 	}
 	.re-prev {
 		flex: 1;
+		min-width: 0;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
@@ -412,6 +413,13 @@ let preview = $derived.by(() => {
 		font-size: 0.8125rem;
 		line-height: 1.6;
 		resize: vertical;
+	}
+
+	/* 移动端输入控件字号达物理 16px（admin 根字号恒 16px），防 iOS 聚焦缩放 */
+	@media (max-width: 767px) {
+		.re-area {
+			font-size: 1rem;
+		}
 	}
 	.re-err {
 		margin: 0;
