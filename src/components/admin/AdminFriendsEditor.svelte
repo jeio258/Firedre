@@ -1,49 +1,55 @@
 <script lang="ts">
-	import AdminCrudEditor, { type CrudField } from "./AdminCrudEditor.svelte";
-	import AdminPageConfig from "./AdminPageConfig.svelte";
+import AdminCrudEditor, { type CrudField } from "./AdminCrudEditor.svelte";
+import AdminPageConfig from "./AdminPageConfig.svelte";
 
-	type FriendItem = {
-		id: number;
-		title: string;
-		imgurl: string;
-		desc: string;
-		siteurl: string;
-		tags: string[];
-		weight: number;
-		enabled: boolean;
-	};
+type FriendItem = {
+	id: number;
+	title: string;
+	imgurl: string;
+	desc: string;
+	siteurl: string;
+	tags: string[];
+	weight: number;
+	enabled: boolean;
+};
 
-	const fields: CrudField[] = [
-		{ key: "title", label: "名称 *", type: "text", placeholder: "友链名称", required: true },
-		{
-			key: "imgurl",
-			label: "头像地址 *",
-			type: "text",
-			placeholder: "https://example.com/avatar.png",
-			required: true,
-		},
-		{
-			key: "siteurl",
-			label: "友链地址 *",
-			type: "text",
-			placeholder: "https://example.com",
-			required: true,
-		},
-		{ key: "desc", label: "描述", type: "text", placeholder: "一句介绍" },
-		{
-			key: "tags",
-			label: "标签（逗号分隔）",
-			type: "text",
-			placeholder: "如：Blog, 技术",
-			toPayload: (v) =>
-				String(v)
-					.split(",")
-					.map((t) => t.trim())
-					.filter(Boolean),
-		},
-		{ key: "weight", label: "排序权重", type: "number" },
-		{ key: "enabled", label: "启用（显示在友链页）", type: "checkbox" },
-	];
+const fields: CrudField[] = [
+	{
+		key: "title",
+		label: "名称 *",
+		type: "text",
+		placeholder: "友链名称",
+		required: true,
+	},
+	{
+		key: "imgurl",
+		label: "头像地址 *",
+		type: "text",
+		placeholder: "https://example.com/avatar.png",
+		required: true,
+	},
+	{
+		key: "siteurl",
+		label: "友链地址 *",
+		type: "text",
+		placeholder: "https://example.com",
+		required: true,
+	},
+	{ key: "desc", label: "描述", type: "text", placeholder: "一句介绍" },
+	{
+		key: "tags",
+		label: "标签（逗号分隔）",
+		type: "text",
+		placeholder: "如：Blog, 技术",
+		toPayload: (v) =>
+			String(v)
+				.split(",")
+				.map((t) => t.trim())
+				.filter(Boolean),
+	},
+	{ key: "weight", label: "排序权重", type: "number" },
+	{ key: "enabled", label: "启用（显示在友链页）", type: "checkbox" },
+];
 </script>
 
 <AdminCrudEditor
@@ -65,20 +71,21 @@
 			/>
 		{/snippet}
 		{#snippet children({ item })}
+		{@const i = item as { imgurl?: string; title?: string; enabled?: boolean; desc?: string; siteurl?: string; tags?: string[] }}
 		<div class="friend-info">
-			<img src={item.imgurl} alt={item.title} class="avatar" />
+			<img src={i.imgurl} alt={i.title} class="avatar" />
 			<div class="friend-text">
 				<div class="friend-name">
-					{item.title}
-					{#if !item.enabled}
+					{i.title}
+					{#if !i.enabled}
 						<span class="u-chip off">未启用</span>
 					{/if}
 				</div>
-				<div class="friend-desc">{item.desc || "无描述"}</div>
-				<div class="friend-url">{item.siteurl}</div>
-				{#if item.tags && item.tags.length > 0}
+				<div class="friend-desc">{i.desc || "无描述"}</div>
+				<div class="friend-url">{i.siteurl}</div>
+				{#if i.tags && i.tags.length > 0}
 					<div class="friend-tags">
-						{#each item.tags as tag}
+						{#each i.tags as tag}
 							<span class="tag">{tag}</span>
 						{/each}
 					</div>

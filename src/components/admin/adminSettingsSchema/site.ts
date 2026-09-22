@@ -1,4 +1,4 @@
-import type { Field, Group } from "./types";
+import type { Group } from "./types";
 
 export const siteGroups: Group[] = [
 	{
@@ -327,10 +327,40 @@ export const siteGroups: Group[] = [
 				type: "boolean",
 			},
 			{
-				name: "showBothSidebarsOnPostPage",
-				label: "文章页显示双栏",
-				type: "boolean",
+				name: "noSidebarContentWidth",
+				label: "无侧栏时内容栏宽度比例",
+				type: "number",
+				hint: "0-1，例如 0.6 表示内容栏占「侧栏+内容栏」总宽的 60%；不设置或 >=1 则铺满",
 			},
+		],
+	},
+	{
+		key: "nav",
+		title: "导航栏",
+		category: "站点配置",
+		fields: [
+			{
+				name: "navbarMode",
+				label: "导航栏模式",
+				type: "select",
+				options: [
+					{ label: "静态（随页面滚动消失）", value: "static" },
+					{ label: "固定（常显）", value: "fixed" },
+					{ label: "动态（下滑隐藏、上滑显示）", value: "dynamic" },
+				],
+				hint: "默认固定；动态模式在壁纸区域保持可见，进入内容区后下滑隐藏",
+			},
+		],
+	},
+	{
+		key: "post",
+		title: "文章页底部区块",
+		category: "站点配置",
+		fields: [
+			{ name: "share", label: "分享卡片", type: "boolean" },
+			{ name: "postNavigation", label: "上一篇/下一篇导航", type: "boolean" },
+			{ name: "relatedPosts", label: "相关文章推荐", type: "boolean" },
+			{ name: "randomPosts", label: "随机文章推荐", type: "boolean" },
 		],
 	},
 ];

@@ -11,39 +11,28 @@ declare global {
 	interface Window {
 		// biome-ignore lint/suspicious/noExplicitAny: External library
 		swup: any;
-		spineModelInitialized?: boolean;
 		floatingTOCListenersInitialized?: boolean;
-		// biome-ignore lint/suspicious/noExplicitAny: External library
-		spinePlayerInstance?: any;
-		pagefind: {
-			search: (query: string) => Promise<{
-				results: Array<{
-					data: () => Promise<SearchResult>;
-				}>;
-			}>;
-		};
-
-		__loadPagefind?: () => Promise<void>;
-		__pagefindLoading?: Promise<void>;
 		__fireflyMusicConfig?: string;
 		__fireflyMusicViewConfig?: string;
 		__fireflyMusic?: {
 			init: () => Promise<void>;
 			getState: () => {
 				playlist: Array<{
-					name: string;
-					artist: string;
-					url: string;
-					pic: string;
+					name?: string;
+					artist?: string;
+					url?: string;
+					pic?: string;
 					lrc?: string;
+					[K: string]: unknown;
 				}>;
 				currentIndex: number;
 				track: {
-					name: string;
-					artist: string;
-					url: string;
-					pic: string;
+					name?: string;
+					artist?: string;
+					url?: string;
+					pic?: string;
 					lrc?: string;
+					[K: string]: unknown;
 				} | null;
 				isPlaying: boolean;
 				playMode: number;
@@ -89,6 +78,23 @@ declare global {
 		__sidebarTOCInit?: boolean;
 
 		__coverImageInit?: boolean;
+
+		// Calendar 组件：内联脚本注入的配置与跨页缓存（F-1 类型化补齐）
+		__fireflyCalendarConfig: {
+			monthNames: string[];
+			weekDays: string[];
+			yearText: string;
+			currentLang: string;
+			calendarDataUrl: string;
+			postUrlPrefix: string;
+			heatmapWeekTemplate: string;
+		};
+		__allPostMetaCache?: Array<{
+			id: string | number;
+			title: string;
+			published: string;
+		}>;
+		__calendarInit?: boolean;
 
 		__floatingTOCAutoCloseInit?: boolean;
 

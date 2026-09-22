@@ -1,4 +1,5 @@
 ---
+import "@/styles/banner-post.css";
 import Comment from "@components/comment/index.astro";
 
 const settings =
@@ -95,6 +96,9 @@ const bannerPostMeta = {
 };
 
 const siteUrl = getSiteConfig(Astro.locals).site_url;
+
+// 文章底部区块开关（后台可切换，静态配置兜底）
+const postConfig = getSiteConfig(Astro.locals).post;
 const coverCfg = getCoverConfig(Astro.locals);
 const processedImage = processCoverImageSync(
 	entry.data.image,
@@ -252,6 +256,7 @@ const [relatedPosts, seriesData] = await Promise.all([
             <CoverImage
               id="post-cover"
               src={processedImage}
+              alt={entry.data.title}
               basePath={""}
               class="h-full"
               preview={false}
@@ -281,9 +286,6 @@ const [relatedPosts, seriesData] = await Promise.all([
             </div>
             <div class="absolute inset-x-0 bottom-0 px-6 md:px-9 pt-10 pb-3 bg-gradient-to-t from-black/80 via-black/45 to-transparent">
               <div
-                data-pagefind-body
-                data-pagefind-weight="10"
-                data-pagefind-meta="title"
                 class="mb-2 text-xl md:text-2xl font-bold leading-tight text-white"
               >
                 {entry.data.title}
@@ -356,9 +358,7 @@ const [relatedPosts, seriesData] = await Promise.all([
         !usePostCoverOverlay && (
           <div class="relative onload-animation">
             <div
-              data-pagefind-body
-              data-pagefind-weight="10"
-              data-pagefind-meta="title"
+
               class="transition w-full block font-bold mb-3
                         text-3xl md:text-[2.25rem]/[2.75rem]
                         text-black/90 dark:text-white/90
@@ -425,7 +425,7 @@ const [relatedPosts, seriesData] = await Promise.all([
 
           {                 }
           {
-            (siteConfig.post.sharePoster || (sponsorConfig.showButtonInPost && siteConfig.pages.sponsor)) && (
+            (postConfig.share || (sponsorConfig.showButtonInPost && siteConfig.pages.sponsor)) && (
               <div class="mb-6 rounded-xl onload-animation">
                 <div class="p-6 bg-(--license-block-bg) rounded-xl">
                   <div class="flex flex-col sm:flex-row items-center justify-between gap-4">
@@ -458,7 +458,7 @@ const [relatedPosts, seriesData] = await Promise.all([
                     </div>
                     <div class="flex items-center gap-3">
                       {
-                        siteConfig.post.sharePoster && (
+                        postConfig.share && (
                           <SharePoster
                             client:idle
                             title={entry.data.title}
@@ -515,7 +515,7 @@ const [relatedPosts, seriesData] = await Promise.all([
 
           {                 }
           {
-            (siteConfig.post.sharePoster || (sponsorConfig.showButtonInPost && siteConfig.pages.sponsor)) && (
+            (postConfig.share || (sponsorConfig.showButtonInPost && siteConfig.pages.sponsor)) && (
               <div class="mb-6 rounded-xl onload-animation">
                 <div class="p-6 bg-(--license-block-bg) rounded-xl">
                   <div class="flex flex-col sm:flex-row items-center justify-between gap-4">
@@ -548,7 +548,7 @@ const [relatedPosts, seriesData] = await Promise.all([
                     </div>
                     <div class="flex items-center gap-3">
                       {
-                        siteConfig.post.sharePoster && (
+                        postConfig.share && (
                           <SharePoster
                             client:idle
                             title={entry.data.title}
@@ -668,6 +668,8 @@ const [relatedPosts, seriesData] = await Promise.all([
     }
   </script>
 
+  {
+    postConfig.postNavigation && (
   <div
     class="flex flex-col md:flex-row justify-between mb-4 gap-4 overflow-hidden w-full"
   >
@@ -701,8 +703,15 @@ const [relatedPosts, seriesData] = await Promise.all([
       </div>
     </a>
   </div>
+    )
+  }
 
-  <RecommendedPost relatedPosts={relatedPosts} currentPostId={entry.id} />
+  <RecommendedPost
+    relatedPosts={relatedPosts}
+    currentPostId={entry.id}
+    showRelatedPosts={postConfig.relatedPosts}
+    showRandomPosts={postConfig.randomPosts}
+  />
 
   {entry.data.comment && !entry.data.password && settings.comment?.enabled !== false && <Comment post={entry} />}
 </MainGridLayout>

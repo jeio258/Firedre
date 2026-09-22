@@ -1,6 +1,7 @@
 ---
-const settings =
-	(Astro.locals as { settings?: Record<string, unknown> }).settings ?? {};
+import "@/styles/pages/card-grid.css";
+import "@/styles/pages/common.css";
+import { getGalleryHub } from "@server/gallery/service";
 import { Icon } from "astro-icon/components";
 import AlbumCard from "@/components/pages/gallery/AlbumCard.astro";
 import { getSiteConfig } from "@/config/runtime";
@@ -8,7 +9,6 @@ import I18nKey from "@/i18n/i18nKey";
 import { i18n } from "@/i18n/translation";
 import MainGridLayout from "@/layouts/MainGridLayout.astro";
 import { cfEnv } from "@/lib/api";
-import { getGalleryHub } from "@server/gallery/service";
 
 // 运行时站点配置（后台可编辑；静态 config 为兜底）
 
@@ -16,12 +16,13 @@ if (!getSiteConfig(Astro.locals).pages.gallery) {
 	return Astro.redirect("/404/");
 }
 
-const title =
-	((settings as any)?.["gallery"]?.title as string | undefined) ||
-	i18n(I18nKey.gallery);
-const description =
-	((settings as any)?.["gallery"]?.description as string | undefined) ||
-	i18n(I18nKey.galleryDescription);
+// D1 gallery 组（当前仅 enabled；title/description 暂无写入路径，保留读取待后续接入）
+type GalleryGroup = { title?: string; description?: string };
+const gallery =
+	(Astro.locals.settings as { gallery?: GalleryGroup } | undefined)?.gallery ??
+	{};
+const title = gallery.title || i18n(I18nKey.gallery);
+const description = gallery.description || i18n(I18nKey.galleryDescription);
 
 // Firedre：相册来自 R2（后台可编辑）
 const hub = await getGalleryHub(cfEnv);
@@ -41,27 +42,20 @@ const allTags = [...new Set(albums.flatMap((a) => a.tags || []))].sort();
 ---
 
 <MainGridLayout title={title} description={description}>
-  <div
-    class="flex w-full rounded-(--radius-large) overflow-hidden relative min-h-32"
-  >
-    <div class="card-base z-10 px-9 py-6 relative w-full">
+  <div class="page-shell">
+    <!-- 页面标题和描述面板（与下方相册列表分离） -->
+    <div class="card-base z-10 px-9 py-6 mb-4 relative w-full">
 
       <div class="mb-4">
-        <div class="flex items-center gap-3 mb-3">
-          <div
-            class="h-8 w-8 rounded-lg bg-(--primary) flex items-center justify-center text-white dark:text-black/70"
-          >
-            <Icon name="material-symbols:photo-library" class="text-[1.5rem]" />
+        <div class="page-heading">
+          <div class="page-icon" aria-hidden="true">
+            <Icon name="material-symbols:photo-library" />
           </div>
-          <div class="text-3xl font-bold text-neutral-900 dark:text-neutral-100">
-            {title}
+          <div>
+            <h2>{title}</h2>
+            {description && <p>{description}</p>}
           </div>
         </div>
-        {description && (
-          <p class="text-base text-neutral-600 dark:text-neutral-400 leading-relaxed mb-4">
-            {description}
-          </p>
-        )}
       </div>
 
       {albums.length > 0 && (
@@ -102,7 +96,7 @@ const allTags = [...new Set(albums.flatMap((a) => a.tags || []))].sort();
 
       {albums.length > 0 ? (
         <>
-          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 my-4">
+          <div class="card-grid" style="--card-grid-min-width: 320px">
             {albums.map((album) => (
               <AlbumCard
                 id={album.id}
@@ -124,7 +118,7 @@ const allTags = [...new Set(albums.flatMap((a) => a.tags || []))].sort();
           </div>
         </>
       ) : (
-        <div class="flex flex-col items-center justify-center py-16 text-neutral-400 dark:text-neutral-500">
+        <div class="card-base flex flex-col items-center justify-center py-16 text-neutral-400 dark:text-neutral-500">
           <Icon name="material-symbols:photo-library" class="text-6xl mb-4 opacity-50" />
           <p class="text-lg">{i18n(I18nKey.galleryNoAlbums)}</p>
         </div>
@@ -143,10 +137,13 @@ const allTags = [...new Set(albums.flatMap((a) => a.tags || []))].sort();
 
         connectedCallback() {
           this.addEventListener("click", this.handleClick);
-          const input = this.querySelector("[data-search]");
-          if (input) {
-            input.addEventListener("input", () => this.applyFilters());
-          }
+          // 脚本在 <head> 中提前 define，upgrade 时子节点尚未解析——
+          // input 监听必须用委托绑定（input 事件冒泡），时序无关
+          this.addEventListener("input", (e) => {
+            if (e.target instanceof Element && e.target.matches("[data-search]")) {
+              this.applyFilters();
+            }
+          });
         }
 
         disconnectedCallback() {
@@ -170,7 +167,7 @@ const allTags = [...new Set(albums.flatMap((a) => a.tags || []))].sort();
         }
 
         applyFilters() {
-          const container = this.closest(".card-base");
+          const container = this.closest(".page-shell");
           if (!container) return;
 
           const input = this.querySelector("[data-search]");

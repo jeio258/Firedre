@@ -1,3 +1,8 @@
+/**
+ * 运行时配置层（总指令：动态为唯一主路径）。
+ * 取值优先级：D1 后台设置（动态主路径）→ settings-defaults（运行时默认）→
+ * 静态 siteConfig（**仅极端兜底**：D1 不可用/未配置时）。禁止把静态兜底当作主路径。
+ */
 import type { BooknavFaviconConfig, BooknavGroup } from "@/types/booknavConfig";
 import type { NavbarMode } from "@/types/navBarConfig";
 import type { SponsorItem } from "@/types/sponsorConfig";
@@ -21,7 +26,6 @@ import { licenseConfig as staticLicenseConfig } from "./licenseConfig";
 import { mermaidConfig as staticMermaidConfig } from "./mermaidConfig";
 import { musicPlayerConfig as staticMusicConfig } from "./musicConfig";
 import { navBarConfig as staticNavConfig } from "./navBarConfig";
-import { live2dWidgetConfig as staticPioConfig } from "./pioConfig";
 import { plantumlConfig as staticPlantumlConfig } from "./plantumlConfig";
 import { profileConfig as staticProfileConfig } from "./profileConfig";
 import { sidebarLayoutConfig as staticSidebarConfig } from "./sidebarConfig";
@@ -172,7 +176,14 @@ export function getSiteConfig(locals: unknown): typeof staticSiteConfig {
 				p.outdatedThreshold,
 				staticSiteConfig.post.outdatedThreshold,
 			),
-			sharePoster: bool(p.sharePoster, staticSiteConfig.post.sharePoster),
+			// 文章底部区块开关（后台可切换）
+			share: bool(p.share, staticSiteConfig.post.share),
+			postNavigation: bool(
+				p.postNavigation,
+				staticSiteConfig.post.postNavigation,
+			),
+			relatedPosts: bool(p.relatedPosts, staticSiteConfig.post.relatedPosts),
+			randomPosts: bool(p.randomPosts, staticSiteConfig.post.randomPosts),
 			generateOgImages: bool(
 				p.generateOgImages,
 				staticSiteConfig.post.generateOgImages,
@@ -364,6 +375,7 @@ export function getMusicConfig(locals: unknown): typeof staticMusicConfig {
 			((staticMusicConfig as Record<string, unknown>).autoplay as boolean) ??
 				false,
 		),
+		sourceScript: str(m.sourceScript, staticMusicConfig.sourceScript ?? ""),
 		mode: str(m.mode, (staticMusicConfig.mode ?? "local") as string) as
 			| "meting"
 			| "local",
@@ -400,6 +412,12 @@ export function getMusicConfig(locals: unknown): typeof staticMusicConfig {
 export function getWallpaperConfig(locals: unknown) {
 	const s = settingsOf(locals);
 	const t = groupOf(s, "theme");
+	// 外链壁纸走同源代理：服务端定型随机图（跟 302）并边缘缓存，
+	// preload 与渲染同 URL 单次下载，避免随机 API 慢回源拖垮首屏
+	const proxiedWallpaper = (u: string) =>
+		/^https:\/\//.test(u)
+			? `/api/cover-proxy/?u=${encodeURIComponent(u)}&w=1920`
+			: u;
 	return {
 		...staticWallpaper,
 		mode: str(
@@ -416,7 +434,7 @@ export function getWallpaperConfig(locals: unknown) {
 				? {
 						desktop: t.bannerUrl
 							.split(",")
-							.map((x: string) => x.trim())
+							.map((x: string) => proxiedWallpaper(x.trim()))
 							.filter(Boolean),
 					}
 				: {}),
@@ -424,7 +442,7 @@ export function getWallpaperConfig(locals: unknown) {
 				? {
 						mobile: t.mobileImages
 							.split(",")
-							.map((x: string) => x.trim())
+							.map((x: string) => proxiedWallpaper(x.trim()))
 							.filter(Boolean),
 					}
 				: {}),
@@ -605,21 +623,6 @@ export function getEffectsConfig(locals: unknown): typeof staticEffectsConfig {
 	};
 }
 
-export function getPioConfig(locals: unknown) {
-	const s = settingsOf(locals);
-	const p = groupOf(s, "pio");
-	return {
-		...staticPioConfig,
-		enable: bool(p.enabled, staticPioConfig.enable),
-		...(typeof p.position === "string" && p.position
-			? { position: p.position }
-			: {}),
-		...(typeof p.size === "number" ? { size: p.size } : {}),
-		...(typeof p.opacity === "number" ? { opacity: p.opacity } : {}),
-		...(typeof p.model === "string" && p.model ? { model: p.model } : {}),
-	};
-}
-
 export function getLicenseConfig(locals: unknown): typeof staticLicenseConfig {
 	const s = settingsOf(locals);
 	const l = groupOf(s, "license");
@@ -757,7 +760,7 @@ export function getNavbarConfig(locals: unknown): typeof staticNavConfig {
 			(staticNavConfig as unknown as Record<string, unknown>).enabled !== false,
 		),
 		title: str(
-			nb.title,
+			n.title ?? nb.title,
 			String(
 				(siteNavbar?.title as string) ??
 					((staticNavConfig as unknown as Record<string, unknown>)
@@ -765,22 +768,28 @@ export function getNavbarConfig(locals: unknown): typeof staticNavConfig {
 					"",
 			),
 		),
-		widthFull: bool(nb.widthFull, Boolean(siteNavbar?.widthFull)),
+		widthFull: bool(
+			n.widthFull ?? nb.widthFull,
+			Boolean(siteNavbar?.widthFull),
+		),
 		menuAlign: str(
-			nb.menuAlign,
+			n.menuAlign ?? nb.menuAlign,
 			String((siteNavbar?.menuAlign as string) ?? "center"),
 		),
-		followTheme: bool(nb.followTheme, Boolean(siteNavbar?.followTheme)),
+		followTheme: bool(
+			n.followTheme ?? nb.followTheme,
+			Boolean(siteNavbar?.followTheme),
+		),
 		stickyNavbar: bool(
-			nb.stickyNavbar,
+			n.stickyNavbar ?? nb.stickyNavbar,
 			Boolean((siteNavbar?.stickyNavbar as boolean) ?? true),
 		),
 		navbarMode: ((): NavbarMode => {
-			const rm = nb.navbarMode;
+			const rm = n.navbarMode ?? nb.navbarMode;
 			if (rm === "static" || rm === "fixed" || rm === "dynamic") return rm;
 			// 兼容旧 stickyNavbar：true→fixed，false→static
 			return bool(
-				nb.stickyNavbar,
+				n.stickyNavbar ?? nb.stickyNavbar,
 				Boolean((siteNavbar?.stickyNavbar as boolean) ?? true),
 			)
 				? "fixed"
@@ -816,8 +825,8 @@ export function getSidebarConfig(locals: unknown): typeof staticSidebarConfig {
 		...(typeof sb.hideSidebarOnPostPage === "boolean"
 			? { hideSidebarOnPostPage: sb.hideSidebarOnPostPage }
 			: {}),
-		...(typeof sb.showBothSidebarsOnPostPage === "boolean"
-			? { showBothSidebarsOnPostPage: sb.showBothSidebarsOnPostPage }
+		...(typeof sb.noSidebarContentWidth === "number"
+			? { noSidebarContentWidth: sb.noSidebarContentWidth }
 			: {}),
 		showProfile: bool(sb.showProfile, true),
 		showAnnouncement: bool(sb.showAnnouncement, true),

@@ -1,8 +1,4 @@
-import {
-	expressiveCodeConfig,
-	resolveClientNavbarMode,
-	siteConfig,
-} from "@/config";
+import { resolveClientNavbarMode, siteConfig } from "@/config";
 import { getExpressiveCodeConfigFromWindow } from "@/config/runtime";
 import {
 	BANNER_HEIGHT_HOME,
@@ -28,9 +24,6 @@ import {
 	updateNavbarTransparency,
 } from "@/utils/setting-utils";
 import { pathsEqual, url } from "@/utils/url-utils";
-
-// 导航栏模式：后台运行时设置优先（window.__FIREFLY_SETTINGS__），静态配置兜底
-const navbarMode = resolveClientNavbarMode();
 
 function startProgressBar(): void {
 	const bar = document.getElementById("progress-bar");
@@ -116,7 +109,7 @@ function registerSwupHooks(): void {
 			}
 
 			const navbar = document.getElementById("navbar-wrapper");
-			if (navbar && navbarMode === "fixed") {
+			if (navbar && resolveClientNavbarMode() === "fixed") {
 				navbar.classList.remove("navbar-hidden");
 			} else if (navbar && (isBannerMode() || isFullscreenMode())) {
 				const currentIsHome = document.body.classList.contains("is-home");
