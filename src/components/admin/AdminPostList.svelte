@@ -103,20 +103,20 @@ let draftCount = $derived(posts.length - publishedCount);
 		<div>
 			<h2>文章管理</h2>
 			<p class="crud-sub">
-				共 {posts.length} 篇 · 已发布 {publishedCount} · 草稿 {draftCount}{#if selected.size > 0}
+				<span class="stat">共 <b>{posts.length}</b> 篇</span><span class="stat">已发布 <b>{publishedCount}</b></span><span class="stat">草稿 <b>{draftCount}</b></span>{#if selected.size > 0}
 					· 已选 {selected.size}{/if}
 			</p>
 		</div>
 		<div class="crud-head-actions">
-			<select bind:value={status}>
+			<select aria-label="筛选文章状态" bind:value={status}>
 				<option value="all">全部状态</option>
 				<option value="published">已发布</option>
 				<option value="draft">草稿</option>
 			</select>
-			<input type="search" placeholder="搜索文章…" bind:value={search} />
+			<input type="search" aria-label="搜索文章" placeholder="搜索文章…" bind:value={search} />
 			<label class="row-selectall">
 				<input
-					type="checkbox"
+					type="checkbox" aria-label="全选文章"
 					checked={filtered.length > 0 && selected.size === filtered.length}
 					onchange={toggleAll}
 				/>
@@ -143,7 +143,7 @@ let draftCount = $derived(posts.length - publishedCount);
 				<div class="list-row" class:selected={selected.has(post.slug)}>
 					<label class="row-check">
 						<input
-							type="checkbox"
+							type="checkbox" aria-label={`选择文章：${post.title}`}
 							checked={selected.has(post.slug)}
 							onchange={() => toggle(post.slug)}
 						/>
