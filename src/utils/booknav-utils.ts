@@ -1,4 +1,4 @@
-import { booknavConfig } from "@shared/config/booknavConfig";
+import { booknavConfig } from "@/config";
 import type {
 	BooknavFaviconConfig,
 	BooknavGroup,
@@ -22,7 +22,7 @@ export function getBooknavDomain(url: string): string {
 	}
 }
 
-export function buildFaviconUrl(api: string, domain: string): string {
+function buildFaviconUrl(api: string, domain: string): string {
 	if (!api || !domain) return "";
 	return api.replaceAll("{domain}", encodeURIComponent(domain));
 }

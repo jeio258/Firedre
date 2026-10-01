@@ -1,4 +1,4 @@
-import { booknavConfig, booknavPageConfig } from "./booknavConfig";
+import { resolveSiteLang } from "../utils/site-config-utils";
 
 export const settingsDefaults = {
 	basic: {
@@ -31,9 +31,87 @@ export const settingsDefaults = {
 		pageSponsor: true,
 		keywords:
 			"Firedre,Astro,Firefly,Cloudflare,个人博客,技术博客,云原生,D1,R2,ACGN,动态,相册,书签导航,追番",
+		// ── 结构字段（A4：自 siteConfig 原值搬移，非后台可编辑项） ──
+		lang: resolveSiteLang("zh_CN"),
+		foldArticle: true,
+		pagination: { postsPerPage: 10 },
+		favicon: [{ src: "/favicon/firefly-32.png" }],
+		navbar: {
+			logo: {
+				type: "image",
+				value: "assets/images/logo/firefly-light.png",
+				valueDark: "assets/images/logo/firefly-dark.png",
+				alt: "🍀",
+			},
+			title: "Firefly",
+			widthFull: false,
+			menuAlign: "center",
+			followTheme: false,
+			navbarMode: "fixed",
+		},
+		imageOptimization: {
+			formats: "webp",
+			quality: 85,
+			noReferrerDomains: [
+				"*.hdslb.com",
+				"*.bilibili.com",
+				"*.myanimelist.net",
+				"*.vndb.org",
+			],
+		},
+		postListLayout: {
+			defaultMode: "list",
+			mobileDefaultMode: "grid",
+			coverPosition: "right",
+			descriptionLines: 2,
+			showStatsIcons: true,
+			tagsPosition: "bottom",
+			tagsBottomStyle: "chip",
+			meta: {
+				showPublished: true,
+				showCategory: true,
+				showTags: true,
+				tagCount: 3,
+				showWords: false,
+				showReadingTime: false,
+			},
+			stats: {
+				showPublished: true,
+				showWords: true,
+				showReadingTime: true,
+			},
+			grid: { masonry: false, columnWidth: 320, coverFullWidth: false },
+		},
+		bilibili: { uid: "38932988" },
+		bangumi: {
+			userId: "1143164",
+			mode: "dynamic",
+			apiUrl: "https://api.bangumi.pro",
+			subjectBaseUrl: "https://api.bangumi.pro/subject/",
+			categoryOrder: ["anime", "book", "music", "game"],
+			nsfw: "hide",
+		},
+		vndb: {
+			userId: "u358128",
+			mode: "static",
+			downloadCovers: false,
+			apiUrl: "https://api.vndb.org/kana",
+			vnBaseUrl: "https://vndb.org/",
+			apiToken: "",
+			nsfw: "hide",
+		},
+		mal: {
+			username: "cuteleaf",
+			clientId: "0ef34371450f9c6c809deaadec6aa8f3",
+			apiUrl: "https://api.myanimelist.net/v2",
+			animeBaseUrl: "https://myanimelist.net/anime/",
+			mangaBaseUrl: "https://myanimelist.net/manga/",
+			nsfw: "hide",
+		},
 	},
 	panel: {
 		enable: false,
+		overlaySwitchable: false,
 		themeColorSwitchable: false,
 		layoutSwitchable: false,
 		cardBorderSwitchable: false,
@@ -83,6 +161,88 @@ export const settingsDefaults = {
 		overlayOpacity: 0.8,
 		overlayBlur: 10,
 		overlayCardOpacity: 0.6,
+		// ── 结构字段（A4：自 backgroundWallpaper 原值整体内嵌，getter 透传源） ──
+		wallpaperBase: {
+			mode: "banner",
+			playerEnable: true,
+			src: {
+				desktop: [
+					"assets/images/DesktopWallpaper/d1.avif",
+					"assets/images/DesktopWallpaper/d2.avif",
+					"assets/images/DesktopWallpaper/d3.avif",
+					"assets/images/DesktopWallpaper/d4.avif",
+					"assets/images/DesktopWallpaper/d5.avif",
+					"assets/images/DesktopWallpaper/d6.avif",
+				],
+				mobile: [
+					"assets/images/MobileWallpaper/m1.avif",
+					"assets/images/MobileWallpaper/m2.avif",
+					"assets/images/MobileWallpaper/m3.avif",
+					"assets/images/MobileWallpaper/m4.avif",
+					"assets/images/MobileWallpaper/m5.avif",
+					"assets/images/MobileWallpaper/m6.avif",
+				],
+				playerUrl: "https://bed.twoleaf.cn/file/1785658612716_firefly.mp4",
+			},
+			common: {
+				dimOpacity: 0.2,
+				playerMode: "random",
+				homeText: {
+					enable: true,
+					title: "Lovely firefly!",
+					titleSize: "4.5rem",
+					subtitle: [
+						"In Reddened Chrysalis, I Once Rest",
+						"From Shattered Sky, I Free Fall",
+						"Amidst Silenced Stars, I Deep Sleep",
+						"Upon Lighted Fyrefly, I Soon Gaze",
+						"From Undreamt Night, I Thence Shine",
+						"In Finalized Morrow, I Full Bloom",
+					],
+					subtitleSize: "1.5rem",
+					typewriter: {
+						enable: true,
+						speed: 100,
+						deleteSpeed: 50,
+						pauseTime: 2000,
+					},
+					linksEnable: true,
+					links: [
+						{
+							name: "GitHub",
+							icon: "fa7-brands:github",
+							url: "https://github.com/jeio258/Firedre",
+							showName: true,
+						},
+						{
+							name: "Email",
+							icon: "fa7-solid:envelope",
+							url: "mailto:xiaye@msn.com",
+						},
+						{
+							name: "Sponsor",
+							icon: "material-symbols:favorite",
+							url: "https://blog.cuteleaf.cn/sponsor/",
+						},
+						{ name: "RSS", icon: "fa7-solid:rss", url: "/rss/" },
+					],
+				},
+				carousel: { enable: false, interval: 5000, transitionEffect: "zoom" },
+			},
+			banner: {
+				position: "0% 20%",
+				postInfo: { mode: "description" },
+				navbar: { transparentMode: "semi", blur: 12 },
+				waves: { enable: { desktop: true, mobile: true } },
+				gradient: { enable: { desktop: true, mobile: true }, height: "10%" },
+			},
+			overlay: { zIndex: 0, opacity: 0.8, blur: 10, cardOpacity: 0.6 },
+			fullscreen: {
+				position: "center",
+				navbar: { dynamicTransparent: false },
+				blurRamp: { enable: { desktop: true, mobile: true } },
+			},
+		},
 	},
 	nav: {
 		social: "",
@@ -96,6 +256,14 @@ export const settingsDefaults = {
 		postNavigation: true,
 		relatedPosts: true,
 		randomPosts: true,
+		// ── 结构字段（A4：自 siteConfig.post 原值搬移） ──
+		showLastModified: true,
+		outdatedThreshold: 30,
+		generateOgImages: false,
+		rehypeCallouts: {
+			theme: "github",
+			enablePythonMarkdownAdmonitions: false,
+		},
 	},
 	sidebar: {
 		showProfile: true,
@@ -106,6 +274,187 @@ export const settingsDefaults = {
 		showCalendar: true,
 		hideSidebarOnPostPage: false,
 		noSidebarContentWidth: 0.6,
+		// ── 结构字段（A4：自 sidebarLayoutConfig 原值搬移） ──
+		enable: true,
+		position: "both",
+		tabletSidebar: "left",
+		leftComponents: [
+			{
+				type: "profile",
+				enable: true,
+				position: "top",
+				showOnPostPage: true,
+			},
+			{
+				type: "announcement",
+				enable: true,
+				position: "top",
+				showOnPostPage: true,
+			},
+			{
+				type: "music",
+				enable: true,
+				position: "top",
+				showOnPostPage: true,
+			},
+			{
+				type: "categories",
+				enable: true,
+				position: "sticky",
+				showOnPostPage: true,
+				specificConfig: {
+					collapseThreshold: 5,
+				},
+			},
+			{
+				type: "tags",
+				enable: true,
+				position: "sticky",
+				showOnPostPage: true,
+				specificConfig: {
+					collapseThreshold: 10,
+				},
+			},
+		],
+		rightComponents: [
+			{
+				type: "dynamic",
+				enable: true,
+				position: "top",
+				showOnPostPage: true,
+				specificConfig: {
+					dynamic: {
+						limit: 2,
+					},
+				},
+			},
+			{
+				type: "stats",
+				enable: true,
+				position: "top",
+				showOnPostPage: false,
+			},
+			{
+				type: "siteInfo",
+				enable: true,
+				position: "top",
+				showOnPostPage: false,
+				specificConfig: {
+					siteInfo: {
+						unknownBuildPlatform: "Unknown CI",
+					},
+				},
+			},
+			{
+				type: "calendar",
+				enable: true,
+				showTitle: false,
+				position: "sticky",
+				showOnPostPage: false,
+				specificConfig: {
+					calendar: {
+						showHeatmap: true,
+					},
+				},
+			},
+			{
+				type: "sidebarToc",
+				enable: true,
+				position: "sticky",
+				showOnPostPage: true,
+				hideOnNonPostPage: true,
+			},
+			{
+				type: "advertisement",
+				enable: false,
+				showTitle: false,
+				position: "sticky",
+				showOnPostPage: true,
+				specificConfig: {
+					ad: {
+						image: {
+							src: "/assets/images/ad/ad1.webp",
+							alt: "广告横幅",
+							link: "https://haoka.lot-ml.com/plugreg.html?agentid=1423316",
+							external: true,
+						},
+						closable: false,
+						displayCount: -1,
+						padding: {
+							all: "1rem",
+						},
+					},
+				},
+			},
+			{
+				type: "advertisement",
+				enable: false,
+				position: "sticky",
+				showOnPostPage: true,
+				specificConfig: {
+					ad: {
+						title: "支持博主",
+						content:
+							"如果您觉得本站内容对您有帮助，欢迎支持我们的创作！您的支持是我们持续更新的动力。",
+						link: {
+							text: "支持一下",
+							url: "about/",
+							external: false,
+						},
+						closable: false,
+						displayCount: -1,
+					},
+				},
+			},
+		],
+		mobileBottomComponents: [
+			{
+				type: "announcement",
+				enable: true,
+				showOnPostPage: true,
+			},
+			{
+				type: "categories",
+				enable: true,
+				showOnPostPage: true,
+				specificConfig: {
+					collapseThreshold: 5,
+				},
+			},
+			{
+				type: "tags",
+				enable: true,
+				showOnPostPage: true,
+				specificConfig: {
+					collapseThreshold: 10,
+				},
+			},
+			{
+				type: "dynamic",
+				enable: true,
+				showOnPostPage: true,
+				specificConfig: {
+					dynamic: {
+						limit: 2,
+					},
+				},
+			},
+			{
+				type: "stats",
+				enable: true,
+				showOnPostPage: true,
+			},
+			{
+				type: "siteInfo",
+				enable: true,
+				showOnPostPage: true,
+				specificConfig: {
+					siteInfo: {
+						unknownBuildPlatform: "Unknown CI",
+					},
+				},
+			},
+		],
 	},
 	font: {
 		scale: 1,
@@ -192,8 +541,9 @@ export const settingsDefaults = {
 	bookmarks: {
 		title: "",
 		description: "",
-		groups: JSON.stringify(booknavConfig),
-		favicon: JSON.stringify(booknavPageConfig.favicon),
+		groups:
+			'[{"id":"dev","name":"开发","icon":"material-symbols:code-rounded","desc":"写代码时离不开的站点","weight":100,"items":[{"title":"GitHub","url":"https://github.com","desc":"全球最大的代码托管平台","icon":"fa7-brands:github","weight":10},{"title":"MDN Web Docs","url":"https://developer.mozilla.org","desc":"最权威的 Web 技术文档","weight":9},{"title":"Astro","url":"https://astro.build","desc":"内容驱动型网站的 Web 框架","weight":8},{"title":"Svelte","url":"https://svelte.dev","desc":"把组件编译成高效原生 JS 的框架","weight":7},{"title":"Tailwind CSS","url":"https://tailwindcss.com","desc":"一个功能强大且灵活的 CSS 框架","weight":6}]},{"id":"opensource","name":"项目","icon":"material-symbols:code-rounded","desc":"好用的开源项目","weight":90,"items":[{"title":"Firefly","url":"https://github.com/jeio258/Firedre","desc":"清晰美观的 Astro 个人博客主题模板","icon":"/favicon/firefly-32.png","weight":10}]},{"id":"design","name":"设计","icon":"material-symbols:palette-outline","desc":"配色、图标与灵感来源","weight":90,"items":[{"title":"Iconify","url":"https://icon-sets.iconify.design","desc":"海量开源图标集合搜索","weight":10},{"title":"iconfont","url":"https://www.iconfont.cn","desc":"阿里巴巴矢量图标库","weight":9}]},{"id":"tools","name":"工具","icon":"material-symbols:build-outline-rounded","desc":"顺手的在线小工具","weight":80,"items":[{"title":"TinyPNG","url":"https://tinypng.com","desc":"在线压缩 PNG / JPEG 图片","weight":10},{"title":"Squoosh","url":"https://squoosh.app","desc":"Google 出品的图片压缩与格式转换","weight":9},{"title":"Carbon","url":"https://carbon.now.sh","desc":"把代码片段生成漂亮的图片","weight":8}]},{"id":"resources","name":"资源","icon":"material-symbols:auto-stories-outline-rounded","desc":"文档、教程与阅读","weight":70,"items":[{"title":"Firefly Docs","url":"https://docs-firefly.cuteleaf.cn","desc":"Firefly 主题模板文档","icon":"https://docs-firefly.cuteleaf.cn/logo.png","weight":10},{"title":"夏夜流萤","url":"https://blog.cuteleaf.cn","desc":"飞萤之火自无梦的长夜亮起","weight":9}]}]',
+		favicon: '{"enabled":true,"api":"https://a.favicon.im/{domain}"}',
 	},
 	bilibili: {
 		enabled: true,

@@ -37,11 +37,6 @@ export type SettingsMap = Partial<
 	Record<SettingGroup, Record<string, unknown>>
 >;
 
-const LEGACY_KEYS: Record<string, SettingGroup> = {
-	site: "basic",
-	"": "basic",
-};
-
 async function readAllFromD1(env: CloudflareEnv): Promise<SettingsMap> {
 	const rows = await env.DB.prepare(
 		"SELECT key, value FROM site_settings",
@@ -124,12 +119,9 @@ export async function bumpContentVersion(env: CloudflareEnv): Promise<void> {
 }
 
 function groupOfKey(key: string): SettingGroup {
-	return (
-		LEGACY_KEYS[key] ??
-		(SETTING_GROUPS.includes(key as SettingGroup)
-			? (key as SettingGroup)
-			: "basic")
-	);
+	return SETTING_GROUPS.includes(key as SettingGroup)
+		? (key as SettingGroup)
+		: "basic";
 }
 
 export async function getAllSettings(env: CloudflareEnv): Promise<SettingsMap> {
@@ -222,13 +214,8 @@ export interface SettingsShape {
 	title?: string;
 	description?: string;
 	siteUrl?: string;
-	author?: string;
 	avatar?: string;
 	hue?: number;
-	bannerUrl?: string;
-	icp?: string;
-	navItems?: Array<{ label: string; url: string }>;
-	social?: Array<{ label: string; url: string }>;
 	music?: {
 		enabled?: boolean;
 		url?: string;
@@ -243,7 +230,6 @@ export interface SettingsShape {
 	};
 	comment?: { enabled?: boolean; type?: string };
 	license?: { enabled?: boolean; type?: string; url?: string };
-	announcement?: { enabled?: boolean; content?: string };
 	analytics?: {
 		googleAnalyticsId?: string;
 		microsoftClarityId?: string;
@@ -251,13 +237,9 @@ export interface SettingsShape {
 		umamiUrl?: string;
 	};
 	ads?: { enabled?: boolean; adSenseId?: string; customCode?: string };
-	keywords?: string;
 	defaultMode?: string;
 	pageWidth?: number;
-	categoryBar?: boolean;
 	categoryStyle?: string;
 	tagStyle?: string;
 	cardBorder?: boolean;
-	faviconUrl?: string;
-	siteStartDate?: string;
 }
