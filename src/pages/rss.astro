@@ -18,7 +18,7 @@ const recentPosts = posts.slice(0, 6);
                 <div class="inline-flex items-center justify-center w-16 h-16 bg-(--primary) rounded-2xl mb-4">
                     <Icon name="material-symbols:rss-feed" class="text-white text-3xl" />
                 </div>
-                <div class="text-3xl font-bold text-(--primary) mb-3">{i18n(I18nKey.rss)}</div>
+                <div class="text-3xl font-bold text-(--primary-text) mb-3">{i18n(I18nKey.rss)}</div>
                 <p class="text-75 max-w-2xl mx-auto">
                     {i18n(I18nKey.rssSubtitle)}
                 </p>
@@ -32,7 +32,7 @@ const recentPosts = posts.slice(0, 6);
                         <Icon name="material-symbols:link" class="text-white text-xl" />
                     </div>
                     <div>
-                        <h3 class="font-semibold text-90 mb-1">{i18n(I18nKey.rssLink)}</h3>
+                        <h2 class="font-semibold text-90 mb-1">{i18n(I18nKey.rssLink)}</h2>
                         <p class="text-sm text-75">{i18n(I18nKey.rssCopyToReader)}</p>
                     </div>
                 </div>
@@ -42,7 +42,7 @@ const recentPosts = posts.slice(0, 6);
                     </code>
                     <button 
                         id="copy-rss-btn"
-                        class="px-4 py-2 bg-(--primary) text-white rounded-lg hover:opacity-80 transition-all duration-200 font-medium text-sm whitespace-nowrap"
+                        class="px-4 py-2 bg-(--primary-fill) text-(--primary-on-fill) rounded-lg hover:opacity-80 transition-all duration-200 font-medium text-sm whitespace-nowrap"
                         data-url={`${Astro.site}rss.xml`}
                         data-copied-text={i18n(I18nKey.rssCopied)}
                         data-failed-text={i18n(I18nKey.rssCopyFailed)}

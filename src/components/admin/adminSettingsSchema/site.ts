@@ -94,7 +94,7 @@ export const siteGroups: Group[] = [
 	{
 		key: "panel",
 		title: "显示设置面板",
-		category: "站点配置",
+		category: "外观布局",
 		fields: [
 			{ name: "enable", label: "启用设置面板", type: "boolean" },
 			{ name: "themeColorSwitchable", label: "主题色可调", type: "boolean" },
@@ -139,7 +139,7 @@ export const siteGroups: Group[] = [
 	{
 		key: "effects",
 		title: "特效设置",
-		category: "站点配置",
+		category: "外观布局",
 		fields: [
 			{ name: "sakura", label: "樱花飘落", type: "boolean" },
 			{ name: "sakuraNum", label: "樱花数量", type: "number", hint: "默认 21" },
@@ -187,7 +187,7 @@ export const siteGroups: Group[] = [
 	{
 		key: "theme",
 		title: "背景壁纸",
-		category: "站点配置",
+		category: "外观布局",
 		fields: [
 			{
 				name: "mode",
@@ -313,7 +313,7 @@ export const siteGroups: Group[] = [
 	{
 		key: "sidebar",
 		title: "侧边栏",
-		category: "站点配置",
+		category: "外观布局",
 		fields: [
 			{ name: "showProfile", label: "个人资料卡片", type: "boolean" },
 			{ name: "showAnnouncement", label: "公告卡片", type: "boolean" },
@@ -321,23 +321,6 @@ export const siteGroups: Group[] = [
 			{ name: "showCategories", label: "分类卡片", type: "boolean" },
 			{ name: "showTags", label: "标签卡片", type: "boolean" },
 			{ name: "showCalendar", label: "日历卡片", type: "boolean" },
-			{ name: "showHitokoto", label: "一言卡片", type: "boolean" },
-			{
-				name: "hitokotoApi",
-				label: "一言 API 地址",
-				type: "text",
-				hint: "留空使用默认 https://v1.hitokoto.cn/；支持标准一言 JSON 与纯文本接口",
-			},
-			{
-				name: "hitokotoFallbackText",
-				label: "一言接口不可用时的兜底文案",
-				type: "text",
-			},
-			{
-				name: "hitokotoFallbackSource",
-				label: "兜底文案出处",
-				type: "text",
-			},
 			{
 				name: "hideSidebarOnPostPage",
 				label: "文章页隐藏侧边栏",
@@ -354,7 +337,7 @@ export const siteGroups: Group[] = [
 	{
 		key: "nav",
 		title: "导航栏",
-		category: "站点配置",
+		category: "外观布局",
 		fields: [
 			{
 				name: "navbarMode",
@@ -372,7 +355,7 @@ export const siteGroups: Group[] = [
 	{
 		key: "post",
 		title: "文章页底部区块",
-		category: "站点配置",
+		category: "功能配置",
 		fields: [
 			{ name: "share", label: "分享卡片", type: "boolean" },
 			{ name: "postNavigation", label: "上一篇/下一篇导航", type: "boolean" },

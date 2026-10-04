@@ -88,9 +88,6 @@ export type SidebarLayoutConfig = {
 	showStats?: boolean;
 	showAdvertisement?: boolean;
 	showHitokoto?: boolean;
-	hitokotoApi?: string;
-	hitokotoFallbackText?: string;
-	hitokotoFallbackSource?: string;
 	leftComponents: WidgetComponentConfig[];
 	rightComponents: WidgetComponentConfig[];
 	mobileBottomComponents: MobileBottomComponentConfig[];

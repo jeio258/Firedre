@@ -55,12 +55,12 @@ const licenseIcon = licenseName
   <div class="transition font-bold text-black/75 dark:text-white/75">
     {title}
   </div>
-  <a href={postUrl} class="link text-(--primary) break-all">
+  <a href={postUrl} class="link text-(--primary-text) break-all">
     {postUrl}
   </a>
   <div class="flex flex-col sm:flex-row gap-3 sm:gap-6 mt-2">
     <div>
-      <div class="transition text-black/30 dark:text-white/30 text-sm">
+      <div class="transition text-black/58 dark:text-white/58 text-sm">
         {i18n(I18nKey.author)}
       </div>
       <div class="transition text-black/75 dark:text-white/75 line-clamp-2">
@@ -68,7 +68,7 @@ const licenseIcon = licenseName
       </div>
     </div>
     <div>
-      <div class="transition text-black/30 dark:text-white/30 text-sm">
+      <div class="transition text-black/58 dark:text-white/58 text-sm">
         {i18n(I18nKey.publishedAt)}
       </div>
       <div class="transition text-black/75 dark:text-white/75 line-clamp-2">
@@ -76,14 +76,14 @@ const licenseIcon = licenseName
       </div>
     </div>
     <div>
-      <div class="transition text-black/30 dark:text-white/30 text-sm">
+      <div class="transition text-black/58 dark:text-white/58 text-sm">
         {i18n(I18nKey.license)}
       </div>
       <a
         href={licenseName ? licenseUrl || undefined : licenseConf.url}
         target="_blank"
         rel="noopener noreferrer"
-        class="link text-(--primary) line-clamp-2"
+        class="link text-(--primary-text) line-clamp-2"
         >{licenseName || licenseConf.name}</a
       >
     </div>

@@ -10,6 +10,7 @@
     "dev": "astro dev",
     "start": "astro dev",
     "check": "astro check && svelte-check --tsconfig ./tsconfig.svelte.json && node scripts/settings-matrix-check.mjs",
+    "check:settings": "node scripts/settings-matrix-check.mjs",
     "build": "astro build && node scripts/collapse-routes.mjs",
     "preview": "astro preview",
     "astro": "astro",
@@ -22,6 +23,8 @@
     "qa:visual": "node scripts/qa/visual.mjs",
     "qa:panel": "node scripts/qa/panel.mjs",
     "qa:baseline": "node scripts/qa/nocheck-baseline.mjs",
+    "qa:site": "CHROME_PATH=/mnt/d/Chrome/App/chrome.exe node scripts/qa/site-audit.mjs",
+    "qa:contrast": "CHROME_PATH=/mnt/d/Chrome/App/chrome.exe node scripts/qa/contrast-pixel.mjs",
     "setup:hooks": "bash scripts/hooks/install.sh",
     "type-check:server": "tsc --noEmit -p tsconfig.server.json",
     "format": "biome format --write ./src ./server ./shared ./types",
@@ -31,8 +34,7 @@
     "d1:migrate:local": "npx wrangler d1 migrations apply firedre-blog --local",
     "deploy": "pnpm build && wrangler pages deploy dist --project-name firedre",
     "deploy:dry": "pnpm build && wrangler pages deploy dist --project-name firedre --dry-run",
-    "check:svelte": "svelte-check --tsconfig ./tsconfig.svelte.json",
-    "check:settings": "node scripts/settings-matrix-check.mjs"
+    "check:svelte": "svelte-check --tsconfig ./tsconfig.svelte.json"
   },
   "dependencies": {
     "@astrojs/check": "^0.9.10",
@@ -97,7 +99,6 @@
     "@tailwindcss/vite": "^4.3.3",
     "@types/node": "^26.3.0",
     "@types/qrcode": "^1.5.6",
-    "@vitest/coverage-v8": "^4.1.11",
     "esbuild": "^0.28.2",
     "playwright": "^1.62.1",
     "postcss-import": "^16.1.1",

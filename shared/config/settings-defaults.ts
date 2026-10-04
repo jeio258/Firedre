@@ -1,5 +1,6 @@
 import { resolveSiteLang } from "../utils/site-config-utils";
 
+// 新增布尔开关统一用 `enable`（存量键 enable/enabled 混用不动，避免改生产数据）
 export const settingsDefaults = {
 	basic: {
 		cardBorder: false,
@@ -272,10 +273,6 @@ export const settingsDefaults = {
 		showCategories: true,
 		showTags: true,
 		showCalendar: true,
-		showHitokoto: true,
-		hitokotoApi: "https://v1.hitokoto.cn/",
-		hitokotoFallbackText: "世界很大，开心第一。",
-		hitokotoFallbackSource: "",
 		hideSidebarOnPostPage: false,
 		noSidebarContentWidth: 0.6,
 		// ── 结构字段（A4：自 sidebarLayoutConfig 原值搬移） ──
@@ -470,6 +467,14 @@ export const settingsDefaults = {
 				showOnPostPage: true,
 			},
 		],
+	},
+	hitokoto: {
+		enable: true,
+		rotate: true,
+		rotateMinutes: 5,
+		api: "https://v1.hitokoto.cn/?lang=cn",
+		fallbackText: "世界很大，开心第一。",
+		fallbackSource: "",
 	},
 	font: {
 		scale: 1,

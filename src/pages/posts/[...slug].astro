@@ -1,10 +1,5 @@
 ---
-import {
-	licenseConfig,
-	profileConfig,
-	siteConfig,
-	sponsorConfig,
-} from "@/config";
+import { licenseConfig, profileConfig, siteConfig } from "@/config";
 import "@/styles/banner-post.css";
 import Comment from "@components/comment/index.astro";
 
@@ -40,7 +35,11 @@ import PostMetadata from "@/components/layout/PostMeta.astro";
 import RecommendedPost from "@/components/misc/RecommendedPost.astro";
 import SeriesNav from "@/components/misc/SeriesNav.astro";
 import SharePoster from "@/components/misc/SharePoster.svelte";
-import { getCoverConfig, getSiteConfig } from "@/config/runtime";
+import {
+	getCoverConfig,
+	getSiteConfig,
+	getSponsorConfig,
+} from "@/config/runtime";
 import { formatDateToYYYYMMDD } from "@/utils/date-utils";
 import {
 	getAuthorAvatarUrl,
@@ -61,11 +60,12 @@ export const prerender = false;
 const slug = Astro.params.slug || "";
 
 // Firedre：运行时从 D1+R2 获取文章并渲染
-const [{ getPostBySlug }, { cfEnv }, { apiPostToEntry }] = await Promise.all([
-	import("@server/posts/service"),
-	import("../../lib/api"),
-	import("../../utils/post-types"),
-]);
+const [{ getPostBySlug, getPostNeighbors }, { cfEnv }, { apiPostToEntry }] =
+	await Promise.all([
+		import("@server/posts/service"),
+		import("../../lib/api"),
+		import("../../utils/post-types"),
+	]);
 let postDetail: Awaited<ReturnType<typeof getPostBySlug>> = null;
 try {
 	postDetail = await getPostBySlug(cfEnv, slug, {});
@@ -83,6 +83,19 @@ if (!postDetail) {
 
 const { entry, html, headings, words, minutes } = apiPostToEntry(postDetail);
 
+// 上一篇/下一篇 SSR 填充（修复前后篇按钮恒为"主页"的缺陷）：
+// getPostNeighbors 按日期排序返回相邻文章，与 API 端点行为一致；
+// 加密文章仅取 slug/title，不泄露正文
+const neighbors = await getPostNeighbors(cfEnv, slug);
+if (neighbors.prev) {
+	entry.data.prevSlug = neighbors.prev.slug;
+	entry.data.prevTitle = neighbors.prev.title;
+}
+if (neighbors.next) {
+	entry.data.nextSlug = neighbors.next.slug;
+	entry.data.nextTitle = neighbors.next.title;
+}
+
 const remarkPluginFrontmatter = {
 	words,
 	minutes,
@@ -98,6 +111,8 @@ const bannerPostMeta = {
 };
 
 const siteUrl = getSiteConfig(Astro.locals).site_url;
+const siteCfg = getSiteConfig(Astro.locals);
+const sponsorCfg = getSponsorConfig(Astro.locals);
 
 // 文章底部区块开关（后台可切换，静态配置兜底）
 const postConfig = getSiteConfig(Astro.locals).post;
@@ -309,11 +324,11 @@ const [relatedPosts, seriesData] = await Promise.all([
       {
         !usePostCoverOverlay && (
           <div
-            class="flex flex-row text-black/30 dark:text-white/30 gap-5 mb-3 transition onload-animation"
+            class="flex flex-row text-black/58 dark:text-white/58 gap-5 mb-3 transition onload-animation"
           >
             <div class="flex flex-row items-center">
               <div
-                class="transition h-6 w-6 rounded-md bg-black/5 dark:bg-white/10 text-black/50 dark:text-white/50 flex items-center justify-center mr-2"
+                class="transition h-6 w-6 rounded-md bg-black/5 dark:bg-white/10 text-black/58 dark:text-white/58 flex items-center justify-center mr-2"
               >
                 <Icon name="material-symbols:notes-rounded" />
               </div>
@@ -324,7 +339,7 @@ const [relatedPosts, seriesData] = await Promise.all([
             </div>
             <div class="flex flex-row items-center">
               <div
-                class="transition h-6 w-6 rounded-md bg-black/5 dark:bg-white/10 text-black/50 dark:text-white/50 flex items-center justify-center mr-2"
+                class="transition h-6 w-6 rounded-md bg-black/5 dark:bg-white/10 text-black/58 dark:text-white/58 flex items-center justify-center mr-2"
               >
                 <Icon name="material-symbols:schedule-outline-rounded" />
               </div>
@@ -343,7 +358,7 @@ const [relatedPosts, seriesData] = await Promise.all([
             {entry.data.password && (
               <div class="flex flex-row items-center">
                 <div
-                  class="transition h-6 w-6 rounded-md bg-black/5 dark:bg-white/10 text-black/50 dark:text-white/50 flex items-center justify-center mr-2"
+                  class="transition h-6 w-6 rounded-md bg-black/5 dark:bg-white/10 text-black/58 dark:text-white/58 flex items-center justify-center mr-2"
                 >
                   <Icon name="material-symbols:lock-outline" />
                 </div>
@@ -427,15 +442,15 @@ const [relatedPosts, seriesData] = await Promise.all([
 
           {                 }
           {
-            (postConfig.share || (sponsorConfig.showButtonInPost && siteConfig.pages.sponsor)) && (
+            (postConfig.share || (sponsorCfg.showButtonInPost && siteCfg.pages.sponsor)) && (
               <div class="mb-6 rounded-xl onload-animation">
                 <div class="p-6 bg-(--license-block-bg) rounded-xl">
                   <div class="flex flex-col sm:flex-row items-center justify-between gap-4">
                     <div class="flex items-center gap-3 flex-1">
-                      <div class="h-12 w-12 rounded-lg bg-(--primary) flex items-center justify-center text-white dark:text-black/70 shrink-0">
+                      <div class="h-12 w-12 rounded-lg bg-(--primary-fill) flex items-center justify-center text-(--primary-on-fill) shrink-0">
                         <Icon
-                          name={sponsorConfig.showButtonInPost &&
-                          siteConfig.pages.sponsor
+                          name={sponsorCfg.showButtonInPost &&
+                          siteCfg.pages.sponsor
                             ? "material-symbols:favorite"
                             : "material-symbols:share"}
                           class="text-2xl"
@@ -444,14 +459,14 @@ const [relatedPosts, seriesData] = await Promise.all([
                       <div>
                         <h3 class="text-lg font-semibold text-neutral-900 dark:text-neutral-100 mb-1">
                           {
-                            sponsorConfig.showButtonInPost && siteConfig.pages.sponsor
+                            sponsorCfg.showButtonInPost && siteCfg.pages.sponsor
                               ? i18n(I18nKey.sponsorButton)
                               : i18n(I18nKey.shareOnSocial)
                           }
                         </h3>
                         <p class="text-sm text-neutral-600 dark:text-neutral-400">
                           {
-                            sponsorConfig.showButtonInPost && siteConfig.pages.sponsor
+                            sponsorCfg.showButtonInPost && siteCfg.pages.sponsor
                               ? i18n(I18nKey.sponsorButtonText)
                               : i18n(I18nKey.shareOnSocialDescription)
                           }
@@ -477,10 +492,10 @@ const [relatedPosts, seriesData] = await Promise.all([
                         )
                       }
                       {
-                        sponsorConfig.showButtonInPost && siteConfig.pages.sponsor && (
+                        sponsorCfg.showButtonInPost && siteCfg.pages.sponsor && (
                           <a
                             href={url("/sponsor/")}
-                            class="inline-flex items-center gap-2 px-6 py-3 bg-(--primary) text-white dark:text-black/70 rounded-lg font-medium hover:bg-(--primary)/80 hover:scale-105 active:scale-95 transition-all whitespace-nowrap"
+                            class="inline-flex items-center gap-2 px-6 py-3 bg-(--primary-fill) text-(--primary-on-fill) rounded-lg font-medium hover:bg-(--primary-fill)/80 hover:scale-105 active:scale-95 transition-all whitespace-nowrap"
                           >
                             <span>{i18n(I18nKey.sponsor)}</span>
                             <Icon name="fa7-solid:arrow-right" class="text-sm" />
@@ -517,15 +532,15 @@ const [relatedPosts, seriesData] = await Promise.all([
 
           {                 }
           {
-            (postConfig.share || (sponsorConfig.showButtonInPost && siteConfig.pages.sponsor)) && (
+            (postConfig.share || (sponsorCfg.showButtonInPost && siteCfg.pages.sponsor)) && (
               <div class="mb-6 rounded-xl onload-animation">
                 <div class="p-6 bg-(--license-block-bg) rounded-xl">
                   <div class="flex flex-col sm:flex-row items-center justify-between gap-4">
                     <div class="flex items-center gap-3 flex-1">
-                      <div class="h-12 w-12 rounded-lg bg-(--primary) flex items-center justify-center text-white dark:text-black/70 shrink-0">
+                      <div class="h-12 w-12 rounded-lg bg-(--primary-fill) flex items-center justify-center text-(--primary-on-fill) shrink-0">
                         <Icon
-                          name={sponsorConfig.showButtonInPost &&
-                          siteConfig.pages.sponsor
+                          name={sponsorCfg.showButtonInPost &&
+                          siteCfg.pages.sponsor
                             ? "material-symbols:favorite"
                             : "material-symbols:share"}
                           class="text-2xl"
@@ -534,14 +549,14 @@ const [relatedPosts, seriesData] = await Promise.all([
                       <div>
                         <h3 class="text-lg font-semibold text-neutral-900 dark:text-neutral-100 mb-1">
                           {
-                            sponsorConfig.showButtonInPost && siteConfig.pages.sponsor
+                            sponsorCfg.showButtonInPost && siteCfg.pages.sponsor
                               ? i18n(I18nKey.sponsorButton)
                               : i18n(I18nKey.shareOnSocial)
                           }
                         </h3>
                         <p class="text-sm text-neutral-600 dark:text-neutral-400">
                           {
-                            sponsorConfig.showButtonInPost && siteConfig.pages.sponsor
+                            sponsorCfg.showButtonInPost && siteCfg.pages.sponsor
                               ? i18n(I18nKey.sponsorButtonText)
                               : i18n(I18nKey.shareOnSocialDescription)
                           }
@@ -567,10 +582,10 @@ const [relatedPosts, seriesData] = await Promise.all([
                         )
                       }
                       {
-                        sponsorConfig.showButtonInPost && siteConfig.pages.sponsor && (
+                        sponsorCfg.showButtonInPost && siteCfg.pages.sponsor && (
                           <a
                             href={url("/sponsor/")}
-                            class="inline-flex items-center gap-2 px-6 py-3 bg-(--primary) text-white dark:text-black/70 rounded-lg font-medium hover:bg-(--primary)/80 hover:scale-105 active:scale-95 transition-all whitespace-nowrap"
+                            class="inline-flex items-center gap-2 px-6 py-3 bg-(--primary-fill) text-(--primary-on-fill) rounded-lg font-medium hover:bg-(--primary-fill)/80 hover:scale-105 active:scale-95 transition-all whitespace-nowrap"
                           >
                             <span>{i18n(I18nKey.sponsor)}</span>
                             <Icon name="fa7-solid:arrow-right" class="text-sm" />

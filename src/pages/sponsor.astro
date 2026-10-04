@@ -81,7 +81,7 @@ function getQrLqipProps(qrCode: string) {
             <div class="flex items-start gap-2">
               <Icon name="material-symbols:info-outline" class="text-(--primary) text-lg shrink-0 mt-0.5" />
               <p class="text-sm text-neutral-700 dark:text-neutral-200 leading-relaxed">
-                <span class="font-semibold text-(--primary)"></span>
+                <span class="font-semibold text-(--primary-text)"></span>
                 {(sponsorSettings.usage ?? sponsorConfig.usage)}
               </p>
             </div>
@@ -126,7 +126,7 @@ function getQrLqipProps(qrCode: string) {
                             href={method.link}
                             target="_blank"
                             rel="noopener noreferrer"
-                            class="inline-flex items-center gap-2 px-4 py-2 bg-(--primary) text-white dark:text-black/70 rounded-lg font-medium hover:bg-(--primary)/90 active:scale-95 transition-all"
+                            class="inline-flex items-center gap-2 px-4 py-2 bg-(--primary-fill) text-(--primary-on-fill) rounded-lg font-medium hover:bg-(--primary-fill)/90 active:scale-95 transition-all"
                           >
                             <span>{i18n(I18nKey.sponsorGoTo)}</span>
                             <Icon name="fa7-solid:arrow-up-right-from-square" class="text-sm" />
@@ -176,7 +176,7 @@ function getQrLqipProps(qrCode: string) {
                 <div 
                   class={`w-9 h-9 rounded-full bg-(--primary)/10 flex items-center justify-center shrink-0 group-hover:bg-(--primary)/20 transition-colors ${sponsor.avatar ? 'hidden' : ''}`}
                 >
-                  <span class="text-sm font-bold text-(--primary)">{sponsor.name.charAt(0)}</span>
+                  <span class="text-sm font-bold text-(--primary-text)">{sponsor.name.charAt(0)}</span>
                 </div>
 
                 {        }
@@ -186,7 +186,7 @@ function getQrLqipProps(qrCode: string) {
                       {sponsor.name}
                     </span>
                     {sponsor.amount && (
-                      <span class="shrink-0 text-xs font-bold text-(--primary)">
+                      <span class="shrink-0 text-xs font-bold text-(--primary-text)">
                         {sponsor.amount}
                       </span>
                     )}

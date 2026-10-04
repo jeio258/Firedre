@@ -20,18 +20,37 @@ function loadHighlightJs(): Promise<void> {
 		};
 		script.onerror = () => resolve();
 		document.head.appendChild(script);
-		// 与脚本同时注入高亮样式（仅按需时加载，避免无代码块页面白耗）
-		if (
-			!document.querySelector(
-				'link[href="/assets/css/highlight-github-dark.min.css"]',
-			)
-		) {
-			const link = document.createElement("link");
-			link.rel = "stylesheet";
-			link.href = "/assets/css/highlight-github-dark.min.css";
-			document.head.appendChild(link);
-		}
+		injectHighlightTheme();
 	});
+}
+
+// 代码块高亮主题跟随深浅模式：注入对应 hljs css（浅色/深色两套资源）
+let highlightThemeObserver: MutationObserver | null = null;
+function injectHighlightTheme(): void {
+	const isDark = document.documentElement.classList.contains("dark");
+	const href = isDark
+		? "/assets/css/highlight-github-dark.min.css"
+		: "/assets/css/highlight-github-light.min.css";
+	const selector = "link[data-highlight-theme]";
+	const existing = document.head.querySelector<HTMLLinkElement>(selector);
+	if (existing) {
+		if (existing.href.endsWith(href)) return;
+		existing.href = href;
+	} else {
+		const link = document.createElement("link");
+		link.rel = "stylesheet";
+		link.dataset.highlightTheme = "";
+		link.href = href;
+		document.head.appendChild(link);
+	}
+	// 主题切换（深/浅）时跟随更新
+	if (!highlightThemeObserver) {
+		highlightThemeObserver = new MutationObserver(() => injectHighlightTheme());
+		highlightThemeObserver.observe(document.documentElement, {
+			attributes: true,
+			attributeFilter: ["class"],
+		});
+	}
 }
 
 async function highlight(root: ParentNode) {
@@ -61,10 +80,21 @@ async function renderMermaid(root: ParentNode) {
 	// 后台站点设置可关闭 Mermaid 渲染
 	const settings = (
 		window as unknown as {
-			__FIREFLY_SETTINGS__?: { mermaid?: { enabled?: boolean } };
+			__FIREFLY_SETTINGS__?: {
+				mermaid?: {
+					enabled?: boolean;
+					lightTheme?: string;
+					darkTheme?: string;
+				};
+			};
 		}
 	).__FIREFLY_SETTINGS__;
 	if (settings?.mermaid?.enabled === false) return;
+	// 主题跟随后台设置（runtime），静态 mermaidConfig 仅作构建期兜底
+	const lightTheme = (settings?.mermaid?.lightTheme ||
+		mermaidConfig.lightTheme) as typeof mermaidConfig.lightTheme;
+	const darkTheme = (settings?.mermaid?.darkTheme ||
+		mermaidConfig.darkTheme) as typeof mermaidConfig.darkTheme;
 	const containers = Array.from(
 		root.querySelectorAll<HTMLElement>(
 			"div.mermaid-container[data-mermaid-code]",
@@ -82,11 +112,11 @@ async function renderMermaid(root: ParentNode) {
 			const code = container.dataset.mermaidCode || "";
 			try {
 				const light = renderSvg(code, {
-					host_theme: { preset: mermaidConfig.lightTheme },
+					host_theme: { preset: lightTheme },
 					svg: { diagram_id: `mermaid-${index}-light`, pipeline: "parity" },
 				});
 				const dark = renderSvg(code, {
-					host_theme: { preset: mermaidConfig.darkTheme },
+					host_theme: { preset: darkTheme },
 					svg: { diagram_id: `mermaid-${index}-dark`, pipeline: "parity" },
 				});
 				container.outerHTML =
