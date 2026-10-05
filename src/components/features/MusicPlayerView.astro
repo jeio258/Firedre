@@ -38,7 +38,7 @@ const viewConfigStr = JSON.stringify({
                 <span class="eq-bar w-[3px] bg-(--primary) rounded-sm"></span>
                 <span class="eq-bar w-[3px] bg-(--primary) rounded-sm"></span>
             </div>
-            <svg class="eq-play-icon text-(--primary) hidden" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+            <svg class="eq-play-icon text-(--primary-text) hidden" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
         </div>
     </div>
     <div class="flex-1 min-w-0">
@@ -188,7 +188,7 @@ window.__fireflyMusicViewConfig = viewConfigStr;
         function updatePlayStateUI(isPlaying: boolean) {
             if (isPlaying) {
                 ui.btnPlay.classList.add('bg-(--primary-fill)', 'text-(--primary-on-fill)', 'hover:brightness-110');
-                ui.btnPlay.classList.remove('bg-(--btn-regular-bg)', 'hover:bg-(--btn-regular-bg-hover)', 'active:bg-(--btn-regular-bg-active)', 'text-(--primary)');
+                ui.btnPlay.classList.remove('bg-(--btn-regular-bg)', 'hover:bg-(--btn-regular-bg-hover)', 'active:bg-(--btn-regular-bg-active)', 'text-(--primary-text)');
                 ui.iconPlay.classList.add('hidden');
                 ui.iconPause.classList.remove('hidden');
                 ui.cover.style.animationPlayState = 'running';
@@ -196,7 +196,7 @@ window.__fireflyMusicViewConfig = viewConfigStr;
                 ui.btnPlay.title = cfg.i18n.pause;
             } else {
                 ui.btnPlay.classList.remove('bg-(--primary-fill)', 'text-(--primary-on-fill)', 'hover:brightness-110');
-                ui.btnPlay.classList.add('bg-(--btn-regular-bg)', 'hover:bg-(--btn-regular-bg-hover)', 'active:bg-(--btn-regular-bg-active)', 'text-(--primary)');
+                ui.btnPlay.classList.add('bg-(--btn-regular-bg)', 'hover:bg-(--btn-regular-bg-hover)', 'active:bg-(--btn-regular-bg-active)', 'text-(--primary-text)');
                 ui.iconPlay.classList.remove('hidden');
                 ui.iconPause.classList.add('hidden');
                 ui.cover.style.animationPlayState = 'paused';
@@ -487,10 +487,10 @@ window.__fireflyMusicViewConfig = viewConfigStr;
             lines.forEach(function (line, i) {
                 if (i === index) {
                     line.classList.add('text-(--primary-text)', 'font-bold', 'text-base');
-                    line.classList.remove('text-neutral-400', 'text-sm');
+                    line.classList.remove('text-50', 'text-sm');
                 } else {
                     line.classList.remove('text-(--primary-text)', 'font-bold', 'text-base');
-                    line.classList.add('text-neutral-400', 'text-sm');
+                    line.classList.add('text-50', 'text-sm');
                 }
             });
 
@@ -630,7 +630,7 @@ window.__fireflyMusicViewConfig = viewConfigStr;
                 ui.lrcDrawer.classList.remove('opacity-100');
                 ui.lrcDrawer.classList.add('opacity-0');
                 ui.btnLrc.classList.remove('text-(--primary)');
-                ui.btnLrc.classList.add('text-neutral-400');
+                ui.btnLrc.classList.add('text-50');
                 ui.iconLrcOn.classList.add('hidden');
                 ui.iconLrcOff.classList.remove('hidden');
             } else {
@@ -639,13 +639,13 @@ window.__fireflyMusicViewConfig = viewConfigStr;
                 ui.playlistDrawer.classList.remove('opacity-100');
                 ui.playlistDrawer.classList.add('opacity-0');
                 ui.btnDrawer.classList.remove('text-(--primary)');
-                ui.btnDrawer.classList.add('text-neutral-400');
+                ui.btnDrawer.classList.add('text-50');
 
                 ui.lrcDrawer.style.gridTemplateRows = '1fr';
                 ui.lrcDrawer.classList.add('opacity-100');
                 ui.lrcDrawer.classList.remove('opacity-0');
                 ui.btnLrc.classList.add('text-(--primary)');
-                ui.btnLrc.classList.remove('text-neutral-400');
+                ui.btnLrc.classList.remove('text-50');
                 ui.iconLrcOn.classList.remove('hidden');
                 ui.iconLrcOff.classList.add('hidden');
             }
@@ -657,7 +657,7 @@ window.__fireflyMusicViewConfig = viewConfigStr;
                 ui.playlistDrawer.style.gridTemplateRows = '0fr';
                 ui.playlistDrawer.classList.remove('opacity-100');
                 ui.playlistDrawer.classList.add('opacity-0');
-                ui.btnDrawer.classList.add('text-neutral-400');
+                ui.btnDrawer.classList.add('text-50');
                 ui.btnDrawer.classList.remove('text-(--primary)');
                 local.vs.drawerOpen = false;
             } else {
@@ -666,14 +666,14 @@ window.__fireflyMusicViewConfig = viewConfigStr;
                 ui.lrcDrawer.classList.remove('opacity-100');
                 ui.lrcDrawer.classList.add('opacity-0');
                 ui.btnLrc.classList.remove('text-(--primary)');
-                ui.btnLrc.classList.add('text-neutral-400');
+                ui.btnLrc.classList.add('text-50');
                 ui.iconLrcOn.classList.add('hidden');
                 ui.iconLrcOff.classList.remove('hidden');
 
                 ui.playlistDrawer.style.gridTemplateRows = '1fr';
                 ui.playlistDrawer.classList.add('opacity-100');
                 ui.playlistDrawer.classList.remove('opacity-0');
-                ui.btnDrawer.classList.remove('text-neutral-400');
+                ui.btnDrawer.classList.remove('text-50');
                 ui.btnDrawer.classList.add('text-(--primary)');
                 local.vs.drawerOpen = true;
 

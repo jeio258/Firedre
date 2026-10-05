@@ -59,6 +59,9 @@ import {
 } from "@/config";
 import { getPanelConfig, getWallpaperConfig } from "@/config/runtime";
 import type { WALLPAPER_MODE } from "@/types/config";
+import AppearanceTab from "./AppearanceTab.svelte";
+import EffectsTab from "./EffectsTab.svelte";
+import WallpaperTab from "./WallpaperTab.svelte";
 
 type OverlaySliderItem = {
 	key: "opacity" | "blur" | "cardOpacity";
@@ -716,199 +719,73 @@ $effect(() => {
 	{/if}
 
 	{#if activeTab === "appearance"}
-		{#if showThemeColor}
-		<div class="">
-			<div class="section-title">
-				{i18n(I18nKey.themeColor)}
-				{@render resetButton(hue === defaultHue, resetHue)}
-				<div id="hueValue" class="transition bg-(--btn-regular-bg) rounded-md flex justify-center
-				font-bold items-center text-(--btn-content)">
-					{hue}
-				</div>
-			</div>
-			<div class="hue-slider-shell w-full h-6 px-1 bg-[oklch(0.80_0.10_0)] dark:bg-[oklch(0.70_0.10_0)] rounded-md select-none">
-				<input aria-label={i18n(I18nKey.themeColor)} type="range" min="0" max="360" bind:value={hue}
-					   oninput={() => { hueTouched = true; }}
-					   class="slider" id="colorSlider" step="5" style="width: 100%">
-			</div>
-		</div>
-		{/if}
-
-		{#if allowLayoutSwitch}
-		<div class="">
-			<div class="section-title">
-				{i18n(I18nKey.postListLayout)}
-				{@render resetButton(currentLayout === effectiveDefaultLayout, resetLayout)}
-			</div>
-			<div class="flex gap-2">
-				<button
-					aria-label={i18n(I18nKey.postListLayoutList)}
-					class="flex-1 btn-regular rounded-md py-2 px-3 flex items-center justify-center gap-2 active:scale-95 transition-all relative overflow-hidden"
-					class:opacity-60={currentLayout !== 'list'}
-					class:bg-(--btn-regular-bg-hover)={currentLayout === 'list'}
-					disabled={isSwitching}
-					onclick={switchLayout}
-					title={i18n(I18nKey.postListLayoutList)}
-				>
-					<svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
-						<path d="M4 6h16v2H4zm0 5h16v2H4zm0 5h16v2H4z"/>
-					</svg>
-					<span class="text-xs font-medium">{i18n(I18nKey.postListLayoutList)}</span>
-				</button>
-				<button
-					aria-label={i18n(I18nKey.postListLayoutGrid)}
-					class="flex-1 btn-regular rounded-md py-2 px-3 flex items-center justify-center gap-2 active:scale-95 transition-all relative overflow-hidden"
-					class:opacity-60={currentLayout !== 'grid'}
-					class:bg-(--btn-regular-bg-hover)={currentLayout === 'grid'}
-					disabled={isSwitching}
-					onclick={switchLayout}
-					title={i18n(I18nKey.postListLayoutGrid)}
-				>
-					<svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
-						<path d="M3 3h7v7H3V3zm0 11h7v7H3v-7zm11-11h7v7h-7V3zm0 11h7v7h-7v-7z"/>
-					</svg>
-					<span class="text-xs font-medium">{i18n(I18nKey.postListLayoutGrid)}</span>
-				</button>
-			</div>
-		</div>
-		{/if}
-
-		{#if isCardBorderSwitchable || isCardFollowThemeSwitchable}
-		<div>
-			<div class="section-title">
-				{i18n(I18nKey.cardSettings)}
-				{@render resetButton(cardSettingsIsDefault, resetCardSettings)}
-			</div>
-			<div class="space-y-1">
-				{#if isCardBorderSwitchable}
-				{@render toggleRow("material-symbols:border-outer-rounded", i18n(I18nKey.cardBorder), cardBorderEnabled, toggleCardBorderEnabled)}
-				{/if}
-				{#if isCardFollowThemeSwitchable}
-				{@render toggleRow("material-symbols:palette", i18n(I18nKey.cardFollowTheme), cardFollowThemeEnabled, toggleCardFollowThemeEnabled)}
-				{/if}
-			</div>
-		</div>
-		{/if}
+		<AppearanceTab
+			{showThemeColor}
+			bind:hue
+			bind:hueTouched
+			{defaultHue}
+			{resetHue}
+			{allowLayoutSwitch}
+			{currentLayout}
+			{effectiveDefaultLayout}
+			{resetLayout}
+			{isSwitching}
+			{switchLayout}
+			{isCardBorderSwitchable}
+			{isCardFollowThemeSwitchable}
+			{cardSettingsIsDefault}
+			{resetCardSettings}
+			{cardBorderEnabled}
+			{cardFollowThemeEnabled}
+			{toggleCardBorderEnabled}
+			{toggleCardFollowThemeEnabled}
+			{resetButton}
+			{toggleRow}
+		/>
 	{/if}
 
 	{#if activeTab === "wallpaper"}
-
-		{#if isWallpaperSwitchable}
-		<div>
-			<div class="section-title">
-				{i18n(I18nKey.wallpaperMode)}
-				{@render resetButton(wallpaperMode === defaultWallpaperMode, resetWallpaperMode)}
-			</div>
-			<div class="grid grid-cols-2 gap-2">
-				<button
-					class="btn-regular rounded-md py-2 px-3 flex items-center justify-center gap-2 active:scale-95 transition-all relative overflow-hidden"
-					class:opacity-60={wallpaperMode !== WALLPAPER_BANNER}
-					class:bg-(--btn-regular-bg-hover)={wallpaperMode === WALLPAPER_BANNER}
-					onclick={() => switchWallpaperMode(WALLPAPER_BANNER)}
-				>
-					<Icon icon="material-symbols:image-outline" class="text-[1.25rem] shrink-0"></Icon>
-					<span class="text-xs font-medium">{i18n(I18nKey.wallpaperBannerMode)}</span>
-				</button>
-				<button
-					class="btn-regular rounded-md py-2 px-3 flex items-center justify-center gap-2 active:scale-95 transition-all relative overflow-hidden"
-					class:opacity-60={wallpaperMode !== WALLPAPER_FULLSCREEN}
-					class:bg-(--btn-regular-bg-hover)={wallpaperMode === WALLPAPER_FULLSCREEN}
-					onclick={() => switchWallpaperMode(WALLPAPER_FULLSCREEN)}
-				>
-					<Icon icon="material-symbols:wallpaper" class="text-[1.25rem] shrink-0"></Icon>
-					<span class="text-xs font-medium">{i18n(I18nKey.wallpaperFullscreenMode)}</span>
-				</button>
-				<button
-					class="btn-regular rounded-md py-2 px-3 flex items-center justify-center gap-2 active:scale-95 transition-all relative overflow-hidden"
-					class:opacity-60={wallpaperMode !== WALLPAPER_OVERLAY}
-					class:bg-(--btn-regular-bg-hover)={wallpaperMode === WALLPAPER_OVERLAY}
-					onclick={() => switchWallpaperMode(WALLPAPER_OVERLAY)}
-				>
-					<Icon icon="material-symbols:full-coverage-outline-rounded" class="text-[1.25rem] shrink-0"></Icon>
-					<span class="text-xs font-medium">{i18n(I18nKey.wallpaperOverlayMode)}</span>
-				</button>
-				<button
-					class="btn-regular rounded-md py-2 px-3 flex items-center justify-center gap-2 active:scale-95 transition-all relative overflow-hidden"
-					class:opacity-60={wallpaperMode !== WALLPAPER_NONE}
-					class:bg-(--btn-regular-bg-hover)={wallpaperMode === WALLPAPER_NONE}
-					onclick={() => switchWallpaperMode(WALLPAPER_NONE)}
-				>
-					<Icon icon="material-symbols:hide-image-outline" class="text-[1.25rem] shrink-0"></Icon>
-					<span class="text-xs font-medium">{i18n(I18nKey.wallpaperNoneMode)}</span>
-				</button>
-			</div>
-		</div>
-		{/if}
-
-		<!-- Overlay Settings Section（全屏壁纸模式也复用 overlay 的透明/模糊/卡片透明度设置） -->
-		{#if (wallpaperMode === WALLPAPER_OVERLAY || wallpaperMode === WALLPAPER_FULLSCREEN) && hasOverlaySettings && hasVisibleOverlaySlider}
-		<div class="">
-			<div class="section-title">
-				{i18n(I18nKey.overlaySettings)}
-				{@render resetButton(overlaySettingsIsDefault, resetOverlaySettings)}
-			</div>
-			<div class="space-y-2">
-				{#each overlaySliderItems as item (item.key)}
-					{#if item.enabled}
-						<div class="rounded-md bg-(--btn-regular-bg) p-2">
-							<div class="flex items-center justify-between mb-1">
-								<span class="text-xs font-medium text-(--btn-content) opacity-80">{item.label}</span>
-								<span class="text-xs text-(--btn-content)">{item.displayValue}</span>
-							</div>
-							<input
-								aria-label={item.ariaLabel}
-								type="range"
-								min={item.min}
-								max={item.max}
-								step={item.step}
-								value={item.value}
-								oninput={(e) => item.onValueChange(Number((e.currentTarget as HTMLInputElement).value))}
-								class="slider w-full overlay-slider"
-							/>
-						</div>
-					{/if}
-				{/each}
-			</div>
-		</div>
-		{/if}
-
-		{#if (wallpaperMode === WALLPAPER_BANNER || wallpaperMode === WALLPAPER_FULLSCREEN) && hasBannerSettings}
-		<div class="">
-			<div class="section-title">
-				{i18n(I18nKey.wallpaperSettings)}
-				{@render resetButton(bannerSettingsIsDefault, resetBannerSettings)}
-			</div>
-			<div class="space-y-1">
-
-				{#if isBannerTitleSwitchable}
-				{@render toggleRow("material-symbols:titlecase-rounded", i18n(I18nKey.wallpaperTitle), bannerTitleEnabled, toggleBannerTitleEnabled)}
-				{/if}
-				{#if isBannerCarouselSwitchable}
-				{@render toggleRow("material-symbols:view-carousel-outline", i18n(I18nKey.wallpaperCarousel), bannerCarouselEnabled, toggleBannerCarouselEnabled)}
-				{/if}
-				<!-- Waves Animation Switch（仅横幅模式，全屏壁纸无水波纹） -->
-				{#if isWavesSwitchable && wallpaperMode === WALLPAPER_BANNER}
-				{@render toggleRow("material-symbols:airwave-rounded", i18n(I18nKey.wavesAnimation), wavesEnabled, toggleWavesEnabled)}
-				{/if}
-				<!-- Gradient Transition Switch（仅横幅模式，全屏壁纸无渐变过渡） -->
-				{#if isGradientSwitchable && wallpaperMode === WALLPAPER_BANNER}
-				{@render toggleRow("material-symbols:gradient", i18n(I18nKey.gradientTransition), gradientEnabled, toggleGradientEnabled)}
-				{/if}
-			</div>
-		</div>
-		{/if}
+		<WallpaperTab
+			{isWallpaperSwitchable}
+			{wallpaperMode}
+			{defaultWallpaperMode}
+			{switchWallpaperMode}
+			{resetWallpaperMode}
+			{hasOverlaySettings}
+			{hasVisibleOverlaySlider}
+			{overlaySliderItems}
+			{overlaySettingsIsDefault}
+			{resetOverlaySettings}
+			{hasBannerSettings}
+			{isBannerTitleSwitchable}
+			{isBannerCarouselSwitchable}
+			{isWavesSwitchable}
+			{isGradientSwitchable}
+			{bannerTitleEnabled}
+			{bannerCarouselEnabled}
+			{wavesEnabled}
+			{gradientEnabled}
+			{bannerSettingsIsDefault}
+			{resetBannerSettings}
+			{toggleBannerTitleEnabled}
+			{toggleBannerCarouselEnabled}
+			{toggleWavesEnabled}
+			{toggleGradientEnabled}
+			{resetButton}
+			{toggleRow}
+		/>
 	{/if}
 
 	{#if activeTab === "effects"}
-		{#if isSakuraSwitchable}
-		<div class="">
-			<div class="section-title">
-				{i18n(I18nKey.effectsSettings)}
-				{@render resetButton(sakuraEnabled === defaultSakuraEnabled, () => { sakuraEnabled = defaultSakuraEnabled; setSakuraEnabled(defaultSakuraEnabled); })}
-			</div>
-			{@render toggleRow("mdi:flower-poppy", i18n(I18nKey.sakuraEffect), sakuraEnabled, toggleSakuraEnabled)}
-		</div>
-		{/if}
+		<EffectsTab
+			{isSakuraSwitchable}
+			bind:sakuraEnabled
+			{defaultSakuraEnabled}
+			{toggleSakuraEnabled}
+			{setSakuraEnabled}
+			{resetButton}
+			{toggleRow}
+		/>
 	{/if}
 	{/if}
 </div>
