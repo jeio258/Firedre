@@ -11,6 +11,7 @@ import {
 	getSettingsVersionCached,
 } from "../settings/service";
 import { runDbBatch } from "../utils/dbBatch";
+import { sha256Hex } from "../utils/hash";
 import { parseStringList } from "../utils/json";
 import { normalizePinOrder, sortPostsByPinOrder } from "../utils/pinOrder";
 import { UserError } from "../utils/userError";
@@ -24,7 +25,7 @@ import {
 	resolveCategories,
 	splitMarkdown,
 } from "./frontmatter";
-import { renderMarkdown, stripMarkdown } from "./render";
+import { type RenderedMarkdown, renderMarkdown, stripMarkdown } from "./render";
 import {
 	buildTaxonomyStatements,
 	categoryFilterSql,
@@ -164,36 +165,31 @@ export async function getTaxonomyArchives(env: CloudflareEnv) {
 
 export async function getPostNeighbors(env: CloudflareEnv, slug: string) {
 	const decoded = decodePostSlug(slug);
-	// 窗口函数单条查询取前后篇：避免全表拉取 slug 再内存 indexOf（O(N)→O(log N)）
-	const row = await env.DB.prepare(`
-    SELECT slug, prev_slug, next_slug FROM (
+	// 单条查询取回「前后篇整行」：窗口函数定位相邻 slug，再按 slug JOIN 取整行。
+	// 原实现为 窗口查询 → 并行两条 SELECT *（3 次 D1，含一次窗口→取行的串行依赖）；
+	// 合并后 1 次 D1 且无该串行依赖，逻辑与返回形状不变。
+	const { results } = await env.DB.prepare(`
+    WITH ranked AS (
       SELECT slug,
         LAG(slug) OVER w AS prev_slug,
         LEAD(slug) OVER w AS next_slug
       FROM posts WHERE published = 1
       WINDOW w AS (ORDER BY pin_order DESC, date DESC)
-    ) WHERE slug = ?
+    ),
+    target AS (SELECT slug, prev_slug, next_slug FROM ranked WHERE slug = ?)
+    SELECT p.*, t.prev_slug, t.next_slug
+    FROM target t JOIN posts p ON p.slug IN (t.slug, t.prev_slug, t.next_slug)
   `)
 		.bind(decoded)
-		.first<{
-			slug: string;
-			prev_slug: string | null;
-			next_slug: string | null;
-		}>();
-	if (!row) return { prev: null, next: null };
+		.all<PostRecord & { prev_slug: string | null; next_slug: string | null }>();
 
-	const [prevRow, nextRow] = await Promise.all([
-		row.prev_slug
-			? env.DB.prepare("SELECT * FROM posts WHERE slug = ?")
-					.bind(row.prev_slug)
-					.first<PostRecord>()
-			: null,
-		row.next_slug
-			? env.DB.prepare("SELECT * FROM posts WHERE slug = ?")
-					.bind(row.next_slug)
-					.first<PostRecord>()
-			: null,
-	]);
+	const rows = results || [];
+	const head = rows[0];
+	if (!head) return { prev: null, next: null };
+
+	const bySlug = new Map(rows.map((r) => [r.slug, r]));
+	const prevRow = head.prev_slug ? bySlug.get(head.prev_slug) : undefined;
+	const nextRow = head.next_slug ? bySlug.get(head.next_slug) : undefined;
 
 	return {
 		prev: prevRow ? recordToListItem(prevRow) : null,
@@ -202,18 +198,30 @@ export async function getPostNeighbors(env: CloudflareEnv, slug: string) {
 }
 
 // 渲染结果缓存：key = r2_key(内容) + settingsVersion(配置) → 内容或配置变化即失效；
-// TTL 60s 兜底直改 D1 场景；无 caches 环境（vitest）直接 miss
-async function getRenderCache(cacheKey: string) {
+// TTL 60s 兜底直改 D1 场景；无 caches 环境（vitest）直接 miss。
+// frontmatter 一并落缓存：命中时可直接组装详情，无需再读 R2
+async function getRenderCache(
+	cacheKey: string,
+): Promise<RenderedMarkdown | null> {
 	try {
 		if (typeof caches === "undefined") return null;
 		const cached = await caches.default.match(cacheKey);
 		if (!cached) return null;
-		return (await cached.json()) as {
+		const data = (await cached.json()) as {
 			html: string;
 			headings: PostDetail["headings"];
 			words: number;
 			minutes: number;
 			excerpt?: string;
+			frontmatter: PostFrontmatter;
+		};
+		return {
+			html: data.html,
+			headings: data.headings,
+			words: data.words,
+			minutes: data.minutes,
+			excerpt: data.excerpt ?? "",
+			frontmatter: data.frontmatter,
 		};
 	} catch {
 		return null;
@@ -228,6 +236,7 @@ async function setRenderCache(
 		words: number;
 		minutes: number;
 		excerpt?: string;
+		frontmatter: PostFrontmatter;
 	},
 ) {
 	try {
@@ -243,6 +252,11 @@ async function setRenderCache(
 	}
 }
 
+// 渲染缓存键命名空间：**必须为绝对 URL**——workerd 的 Cache API 对相对字符串会抛
+// `TypeError: Invalid URL`（match/put 双双抛错，被 catch 吞掉 → 缓存恒 miss，等于白写缓存）。
+// `.invalid` 是 RFC 2606 保留 TLD，永不解析，仅作缓存键的占位 origin。
+const RENDER_CACHE_BASE = "https://firedre.invalid/__post_render__";
+
 export async function getPostBySlug(
 	env: CloudflareEnv,
 	slug: string,
@@ -255,37 +269,43 @@ export async function getPostBySlug(
 	if (!row) return null;
 	if (!options.includeUnpublished && row.published !== 1) return null;
 
-	const object = await env.BUCKET.get(row.r2_key);
-	if (!object) return null;
-
-	const source = await object.text();
-	const { frontmatter, content } = splitMarkdown(source);
-
-	// 渲染缓存：内容(r2_key) + 配置(settingsVersion) 双键，命中跳过整条 Markdown 管线
+	// 渲染缓存：内容(r2_key) + 配置(settingsVersion) 双键，命中跳过整条 Markdown 管线。
+	// f=2 为缓存结构版本段（旧版无 frontmatter）——旧条目键不同、自然失效
 	const settingsVersion = await getSettingsVersionCached(env).catch(() => "");
-	const renderCacheKey = `__post_render__/${row.r2_key}?v=${settingsVersion}`;
+	const renderCacheKey = `${RENDER_CACHE_BASE}/${row.r2_key}?v=${settingsVersion}&f=2`;
 	const cachedRender = await getRenderCache(renderCacheKey);
-	const rendered = cachedRender
-		? ({
-				html: cachedRender.html,
-				headings: cachedRender.headings,
-				words: cachedRender.words,
-				minutes: cachedRender.minutes,
-				frontmatter,
-				excerpt: cachedRender.excerpt ?? "",
-			} as Awaited<ReturnType<typeof renderMarkdown>>)
-		: await renderMarkdown(content, {
-				frontmatter,
+
+	let rendered: RenderedMarkdown;
+	let source: string | undefined;
+	let content: string | undefined;
+
+	if (cachedRender && !options.includeSource) {
+		// 命中且无需源文 → 直接复用缓存组装，免读 R2
+		// （此前恒先读 R2 再查缓存，命中时空读一次对象与全文）
+		rendered = cachedRender;
+	} else {
+		const object = await env.BUCKET.get(row.r2_key);
+		if (!object) return null;
+		source = await object.text();
+		const split = splitMarkdown(source);
+		content = split.content;
+		if (cachedRender) {
+			// 仅缺源文：仍复用缓存渲染结果，避免重渲染
+			rendered = cachedRender;
+		} else {
+			rendered = await renderMarkdown(content, {
+				frontmatter: split.frontmatter,
 				resolveWikiLink: buildWikiLinkResolver(env),
 			});
-	if (!cachedRender) {
-		await setRenderCache(renderCacheKey, {
-			html: rendered.html,
-			headings: rendered.headings,
-			words: rendered.words,
-			minutes: rendered.minutes,
-			excerpt: rendered.excerpt,
-		});
+			await setRenderCache(renderCacheKey, {
+				html: rendered.html,
+				headings: rendered.headings,
+				words: rendered.words,
+				minutes: rendered.minutes,
+				excerpt: rendered.excerpt,
+				frontmatter: rendered.frontmatter as PostFrontmatter,
+			});
+		}
 	}
 
 	const listItem = recordToListItem(row);
@@ -295,10 +315,7 @@ export async function getPostBySlug(
 		headings: rendered.headings,
 		words: rendered.words || row.words || 0,
 		minutes: rendered.minutes || row.minutes || 0,
-		frontmatter: {
-			...frontmatter,
-			...(rendered.frontmatter as PostFrontmatter),
-		},
+		frontmatter: rendered.frontmatter as PostFrontmatter,
 		description: row.description || row.excerpt || undefined,
 		...(options.includeSource ? { source, markdown: content } : {}),
 	};
@@ -444,16 +461,6 @@ export async function upsertPost(
 	await bumpContentVersion(env);
 
 	return { slug: decoded, r2Key };
-}
-
-async function sha256Hex(input: string): Promise<string> {
-	const digest = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(input),
-	);
-	return [...new Uint8Array(digest)]
-		.map((b) => b.toString(16).padStart(2, "0"))
-		.join("");
 }
 
 export async function deletePost(env: CloudflareEnv, slug: string) {

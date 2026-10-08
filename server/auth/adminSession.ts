@@ -1,5 +1,6 @@
 import bcrypt from "bcryptjs";
 import type { CloudflareEnv } from "../../types/env";
+import { sha256Hex } from "../utils/hash";
 import { constantTimeEqual } from "../utils/timingSafe";
 import { getAdminEnvFromProcess, loadAdminEnv } from "./loadAdminEnv";
 
@@ -23,21 +24,32 @@ export function getSecret(env: AdminAuthEnv): string {
 	return secret;
 }
 
+// btoa/atob 只处理 latin1 字节：先经 TextEncoder 转 UTF-8 字节，
+// 再逐字节拼 binary 串喂给 btoa（对齐 hmacSign），否则中文/emoji 用户名抛 InvalidCharacterError
 function base64urlEncode(input: string) {
-	if (typeof btoa === "function")
-		return btoa(input)
+	const bytes = new TextEncoder().encode(input);
+
+	if (typeof btoa === "function") {
+		let binary = "";
+		for (const byte of bytes) binary += String.fromCharCode(byte);
+		return btoa(binary)
 			.replace(/\+/g, "-")
 			.replace(/\//g, "_")
 			.replace(/=+$/, "");
+	}
 
-	return Buffer.from(input, "utf8").toString("base64url");
+	return Buffer.from(bytes).toString("base64url");
 }
 
 function base64urlDecode(input: string) {
 	const normalized = input.replace(/-/g, "+").replace(/_/g, "/");
 	const padded = normalized + "=".repeat((4 - (normalized.length % 4)) % 4);
 
-	if (typeof atob === "function") return atob(padded);
+	if (typeof atob === "function") {
+		const binary = atob(padded);
+		const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
+		return new TextDecoder().decode(bytes);
+	}
 
 	return Buffer.from(padded, "base64").toString("utf8");
 }
@@ -89,16 +101,6 @@ export async function createSessionToken(
 }
 
 // 密码哈希指纹：会话 token 携带，校验时与当前 password_hash 比对——改密即吊销旧会话
-async function sha256Hex(input: string): Promise<string> {
-	const buf = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(input),
-	);
-	return Array.from(new Uint8Array(buf))
-		.map((b) => b.toString(16).padStart(2, "0"))
-		.join("");
-}
-
 export async function passwordFingerprint(
 	passwordHash: string,
 ): Promise<string> {
