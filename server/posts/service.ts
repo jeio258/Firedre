@@ -76,20 +76,16 @@ function sortPosts(posts: PostListItem[]) {
 	return sortPostsByPinOrder(posts);
 }
 
-export async function listPosts(
-	env: CloudflareEnv,
-	options: {
-		page?: number;
-		pageSize?: number;
-		category?: string;
-		tag?: string;
-		month?: string;
-		includeUnpublished?: boolean;
-	} = {},
-): Promise<PostsListResponse> {
-	const page = Math.max(1, options.page || 1);
-	const pageSize = Math.min(200, Math.max(1, options.pageSize || 100));
-
+// 列表查询构造：category/tag 走 taxonomy JOIN，month 走 substr(date)。
+// 不使用 DISTINCT：taxonomy JOIN 恒为 1:1 —— tag 因主键 (post_slug,type,value) + 固定 value 至多一行；
+// category 由 buildTaxonomyStatements 保证每篇恰一行（唯一写入者）。故无需去重，
+// 省掉 SQLite 的 `USE TEMP B-TREE FOR DISTINCT`（EXPLAIN QUERY PLAN 实测）。
+export function buildListPostsQuery(options: {
+	category?: string;
+	tag?: string;
+	month?: string;
+	includeUnpublished?: boolean;
+}) {
 	const joins: string[] = [];
 	const conditions: string[] = [];
 	const binds: unknown[] = [];
@@ -107,39 +103,61 @@ export async function listPosts(
 		const filter = tagFilterSql(options.tag);
 		joins.push(filter.join);
 		conditions.push(filter.where);
-		binds.push(filter.binds[0]);
+		binds.push(...filter.binds);
 	}
 
 	if (options.month) {
 		const filter = monthFilterSql(options.month);
 		if (filter.join) joins.push(filter.join);
 		conditions.push(filter.where);
-		binds.push(filter.binds[0]);
+		binds.push(...filter.binds);
 	}
 
 	const joinSql = [...new Set(joins)].join("\n");
 	const whereSql = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
 
-	const countRow = await env.DB.prepare(`
-    SELECT COUNT(DISTINCT p.slug) AS total
+	return {
+		binds,
+		countSql: `
+    SELECT COUNT(*) AS total
     FROM posts p
     ${joinSql}
     ${whereSql}
-  `)
+  `,
+		listSql: `
+    SELECT p.*
+    FROM posts p
+    ${joinSql}
+    ${whereSql}
+    ORDER BY p.pin_order DESC, p.date DESC
+    LIMIT ? OFFSET ?
+  `,
+	};
+}
+
+export async function listPosts(
+	env: CloudflareEnv,
+	options: {
+		page?: number;
+		pageSize?: number;
+		category?: string;
+		tag?: string;
+		month?: string;
+		includeUnpublished?: boolean;
+	} = {},
+): Promise<PostsListResponse> {
+	const page = Math.max(1, options.page || 1);
+	const pageSize = Math.min(200, Math.max(1, options.pageSize || 100));
+	const { binds, countSql, listSql } = buildListPostsQuery(options);
+
+	const countRow = await env.DB.prepare(countSql)
 		.bind(...binds)
 		.first<{ total: number }>();
 
 	const total = countRow?.total || 0;
 	const offset = (page - 1) * pageSize;
 
-	const { results } = await env.DB.prepare(`
-    SELECT DISTINCT p.*
-    FROM posts p
-    ${joinSql}
-    ${whereSql}
-    ORDER BY p.pin_order DESC, p.date DESC
-    LIMIT ? OFFSET ?
-  `)
+	const { results } = await env.DB.prepare(listSql)
 		.bind(...binds, pageSize, offset)
 		.all<PostRecord>();
 
@@ -165,9 +183,7 @@ export async function getTaxonomyArchives(env: CloudflareEnv) {
 
 export async function getPostNeighbors(env: CloudflareEnv, slug: string) {
 	const decoded = decodePostSlug(slug);
-	// 单条查询取回「前后篇整行」：窗口函数定位相邻 slug，再按 slug JOIN 取整行。
-	// 原实现为 窗口查询 → 并行两条 SELECT *（3 次 D1，含一次窗口→取行的串行依赖）；
-	// 合并后 1 次 D1 且无该串行依赖，逻辑与返回形状不变。
+	// 单条查询取回「前后篇整行」：窗口函数定位相邻 slug，再按 slug JOIN 取整行（1 次 D1）。
 	const { results } = await env.DB.prepare(`
     WITH ranked AS (
       SELECT slug,
@@ -270,7 +286,7 @@ export async function getPostBySlug(
 	if (!options.includeUnpublished && row.published !== 1) return null;
 
 	// 渲染缓存：内容(r2_key) + 配置(settingsVersion) 双键，命中跳过整条 Markdown 管线。
-	// f=2 为缓存结构版本段（旧版无 frontmatter）——旧条目键不同、自然失效
+	// f=2 为缓存负载结构版本段：结构变更时递增，旧条目键不同即自然失效
 	const settingsVersion = await getSettingsVersionCached(env).catch(() => "");
 	const renderCacheKey = `${RENDER_CACHE_BASE}/${row.r2_key}?v=${settingsVersion}&f=2`;
 	const cachedRender = await getRenderCache(renderCacheKey);
@@ -281,7 +297,6 @@ export async function getPostBySlug(
 
 	if (cachedRender && !options.includeSource) {
 		// 命中且无需源文 → 直接复用缓存组装，免读 R2
-		// （此前恒先读 R2 再查缓存，命中时空读一次对象与全文）
 		rendered = cachedRender;
 	} else {
 		const object = await env.BUCKET.get(row.r2_key);
