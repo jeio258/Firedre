@@ -267,7 +267,11 @@ async function setRenderCache(
 		await caches.default.put(
 			cacheKey,
 			new Response(JSON.stringify(data), {
-				headers: { "Content-Type": "application/json" },
+				headers: {
+					"Content-Type": "application/json",
+					// TTL 60s 兜底直改 D1（与 getRenderCache 注释一致）：Cache API 无 Cache-Control 头不缓存（恒 miss）
+					"Cache-Control": "public, max-age=0, s-maxage=60",
+				},
 			}),
 		);
 	} catch {
@@ -279,6 +283,15 @@ async function setRenderCache(
 // `TypeError: Invalid URL`（match/put 双双抛错，被 catch 吞掉 → 缓存恒 miss，等于白写缓存）。
 // `.invalid` 是 RFC 2606 保留 TLD，永不解析，仅作缓存键的占位 origin。
 const RENDER_CACHE_BASE = "https://firedre.invalid/__post_render__";
+
+// D1 有元数据但 R2 正文对象缺失（数据损坏）：区别于「文章不存在」，
+// 供路由返回 500 友好错误页并带可监控标记，避免被伪装成 404
+export class PostBodyMissingError extends Error {
+	constructor(message: string) {
+		super(message);
+		this.name = "PostBodyMissingError";
+	}
+}
 
 export async function getPostBySlug(
 	env: CloudflareEnv,
@@ -307,7 +320,11 @@ export async function getPostBySlug(
 		rendered = cachedRender;
 	} else {
 		const object = await env.BUCKET.get(row.r2_key);
-		if (!object) return null;
+		if (!object) {
+			throw new PostBodyMissingError(
+				`R2 正文对象缺失（数据损坏）: slug=${decoded} r2_key=${row.r2_key}`,
+			);
+		}
 		source = await object.text();
 		const split = splitMarkdown(source);
 		content = split.content;
@@ -497,7 +514,10 @@ export async function deletePost(env: CloudflareEnv, slug: string) {
 		env.DB.prepare("DELETE FROM posts WHERE slug = ?").bind(decoded),
 		env.DB.prepare("DELETE FROM posts_fts WHERE slug = ?").bind(decoded),
 	]);
-	await env.BUCKET.delete(row.r2_key).catch(() => {});
+	await env.BUCKET.delete(row.r2_key).catch((e) => {
+		// 仅遗留孤儿 R2 对象（D1 已删），不影响删除结果；记录以便后续清理
+		console.warn(`[posts] R2 正文删除失败（孤儿对象）key=${row.r2_key}`, e);
+	});
 
 	// 清除 WikiLink 缓存，确保后续请求获取最新数据
 	clearWikiLinkCache();
