@@ -1,4 +1,6 @@
 import { setMaxListeners } from "node:events";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import cloudflare from "@astrojs/cloudflare";
 import svelte from "@astrojs/svelte";
 import swup from "@swup/astro";
@@ -15,6 +17,43 @@ if (process.env.NODE_ENV === "development") {
 const adapter = cloudflare({
 	imageService: "passthrough",
 });
+
+// vditor 静态资源落盘路径带版本号（scripts/copy-vditor.mjs 同源读取），引用方经此常量拼 URL
+const vditorVersion = JSON.parse(
+	readFileSync(
+		new URL("./node_modules/vditor/package.json", import.meta.url),
+		"utf8",
+	),
+).version;
+
+// 构建信息在构建时一次性捕获（SiteInfo 组件展示用）：
+// Workers 运行时的 process.platform/arch/version 是 workerd 的值，
+// 不反映构建环境，运行时取会得到「Linux / 」这类残缺结果
+const buildPkg = JSON.parse(
+	readFileSync(new URL("./package.json", import.meta.url), "utf8"),
+);
+const astroVersion = JSON.parse(
+	readFileSync(
+		new URL("./node_modules/astro/package.json", import.meta.url),
+		"utf8",
+	),
+).version;
+const pnpmVersion =
+	/^pnpm\/([\d.]+)/.exec(process.env.npm_config_user_agent ?? "")?.[1] ??
+	"unknown";
+const buildOsNames = {
+	win32: "Windows",
+	darwin: "macOS",
+	linux: "Linux",
+	freebsd: "FreeBSD",
+};
+const buildArchNames = {
+	x64: "x86_64",
+	arm64: "ARM64",
+	arm: "ARM",
+	ia32: "x86",
+};
+const buildOs = `${buildOsNames[process.platform] ?? process.platform} / ${buildArchNames[process.arch] ?? process.arch}`;
 
 // https://astro.build/config
 export default defineConfig({
@@ -275,8 +314,35 @@ export default defineConfig({
 		svelte(),
 	],
 	vite: {
+		define: {
+			__VDITOR_VERSION__: JSON.stringify(vditorVersion),
+			__FIREDRE_VERSION__: JSON.stringify(buildPkg.version),
+			__ASTRO_VERSION__: JSON.stringify(astroVersion),
+			__PNPM_VERSION__: JSON.stringify(pnpmVersion),
+			__BUILD_NODE_VERSION__: JSON.stringify(process.version),
+			__BUILD_OS__: JSON.stringify(buildOs),
+			__BUILD_TIME__: JSON.stringify(new Date().toISOString()),
+		},
 		plugins: [
 			tailwindcss(),
+			// @mermanjs/web/render 会 re-export dist/index.js，而 index.js 内含整包 wasm 的懒加载
+			// （不可达：应用只用 render 表面 + 显式 wasm URL 初始化），不重定向会额外打出 6.9MB 整包 wasm。
+			{
+				name: "firedre:merman-wasm-dedupe",
+				enforce: "pre",
+				resolveId(source, importer) {
+					if (
+						source === "../pkg/merman_wasm.js" &&
+						importer?.includes("/@mermanjs/web/dist/index.js")
+					) {
+						const target = fileURLToPath(
+							new URL("../pkg/render/merman_wasm.js", pathToFileURL(importer)),
+						);
+						if (existsSync(target)) return realpathSync(target);
+					}
+					return null;
+				},
+			},
 			// 纯 astro dev（v12 适配器，非 workerd）时 cloudflare:workers 不可用，垫片避免模块加载崩溃
 			{
 				name: "firedre:cf-env-dev-shim",

@@ -146,8 +146,11 @@ export async function listPosts(
 		includeUnpublished?: boolean;
 	} = {},
 ): Promise<PostsListResponse> {
-	const page = Math.max(1, options.page || 1);
-	const pageSize = Math.min(200, Math.max(1, options.pageSize || 100));
+	const page = Math.max(1, Math.floor(options.page || 1));
+	const pageSize = Math.min(
+		200,
+		Math.max(1, Math.floor(options.pageSize || 100)),
+	);
 	const { binds, countSql, listSql } = buildListPostsQuery(options);
 	const offset = (page - 1) * pageSize;
 
@@ -220,12 +223,38 @@ export async function getPostNeighbors(env: CloudflareEnv, slug: string) {
 	};
 }
 
+// L1 isolate 级渲染缓存：免每请求的 Cache API IO（借鉴下游 renderCache 的 LRU 思路）。
+// 容量 64 条 LRU + TTL 60s（与 L2 的兜底语义一致，防止 isolate 内读到 1 小时旧数据）。
+const RENDER_L1_MAX = 64;
+const RENDER_L1_TTL_MS = 60_000;
+const renderL1 = new Map<string, { data: RenderedMarkdown; expires: number }>();
+function readRenderL1(key: string): RenderedMarkdown | null {
+	const hit = renderL1.get(key);
+	if (!hit) return null;
+	if (Date.now() > hit.expires) {
+		renderL1.delete(key);
+		return null;
+	}
+	renderL1.delete(key);
+	renderL1.set(key, hit);
+	return hit.data;
+}
+function writeRenderL1(key: string, data: RenderedMarkdown) {
+	renderL1.set(key, { data, expires: Date.now() + RENDER_L1_TTL_MS });
+	if (renderL1.size > RENDER_L1_MAX) {
+		const oldest = renderL1.keys().next().value;
+		if (oldest !== undefined) renderL1.delete(oldest);
+	}
+}
+
 // 渲染结果缓存：key = r2_key(内容) + settingsVersion(配置) → 内容或配置变化即失效；
 // TTL 60s 兜底直改 D1 场景；无 caches 环境（vitest）直接 miss。
 // frontmatter 一并落缓存：命中时可直接组装详情，无需再读 R2
 async function getRenderCache(
 	cacheKey: string,
 ): Promise<RenderedMarkdown | null> {
+	const l1 = readRenderL1(cacheKey);
+	if (l1) return l1;
 	try {
 		if (typeof caches === "undefined") return null;
 		const cached = await caches.default.match(cacheKey);
@@ -262,6 +291,7 @@ async function setRenderCache(
 		frontmatter: PostFrontmatter;
 	},
 ) {
+	writeRenderL1(cacheKey, { ...data, excerpt: data.excerpt ?? "" });
 	try {
 		if (typeof caches === "undefined") return;
 		await caches.default.put(
@@ -369,6 +399,11 @@ function escapeFtsKeyword(keyword: string): string {
 		.join(" AND ");
 }
 
+/** 转义 LIKE 通配符（配合 SQL 中的 ESCAPE '\' 使用） */
+function escapeLikeKeyword(keyword: string): string {
+	return keyword.replace(/([\\%_])/g, "\\$&");
+}
+
 export async function searchPosts(
 	env: CloudflareEnv,
 	keyword: string,
@@ -376,19 +411,44 @@ export async function searchPosts(
 ): Promise<PostListItem[]> {
 	const q = keyword.trim();
 	if (!q) return [];
-	const safeQuery = escapeFtsKeyword(q);
+
+	// 双通道：posts_fts 为 FTS5 trigram 分词，MATCH 只对 ≥3 个字符的查询有命中；
+	// 不足 3 字符（双字中文词、单字、短 ASCII）走 LIKE 子串通道；≥3 字 MATCH 为空时
+	// 也回退 LIKE（多关键词切分后含 <3 字 token 时 trigram 无法命中，但子串实际存在）
+	const runLikeQuery = async () => {
+		const likePattern = `%${escapeLikeKeyword(q)}%`;
+		const { results } = await env.DB.prepare(`
+    SELECT p.* FROM posts_fts f
+    JOIN posts p ON p.slug = f.slug
+    WHERE (
+      f.title LIKE ? ESCAPE '\\' OR
+      f.excerpt LIKE ? ESCAPE '\\' OR
+      f.content LIKE ? ESCAPE '\\'
+    ) AND p.published = 1
+      AND (p.password IS NULL OR p.password = '')
+    ORDER BY p.pin_order DESC, p.date DESC
+    LIMIT ?
+  `)
+			.bind(likePattern, likePattern, likePattern, limit)
+			.all<PostRecord>();
+		return sortPosts((results || []).map(recordToListItem));
+	};
+
+	if ([...q].length < 3) return runLikeQuery();
 
 	const { results } = await env.DB.prepare(`
     SELECT p.* FROM posts_fts f
     JOIN posts p ON p.slug = f.slug
     WHERE posts_fts MATCH ? AND p.published = 1
+      AND (p.password IS NULL OR p.password = '')
     ORDER BY rank
     LIMIT ?
   `)
-		.bind(safeQuery, limit)
+		.bind(escapeFtsKeyword(q), limit)
 		.all<PostRecord>();
 
-	return sortPosts((results || []).map(recordToListItem));
+	if (results?.length) return sortPosts(results.map(recordToListItem));
+	return runLikeQuery();
 }
 
 export async function upsertPost(
@@ -470,13 +530,21 @@ export async function upsertPost(
 	const ftsDelete = env.DB.prepare("DELETE FROM posts_fts WHERE slug = ?").bind(
 		decoded,
 	);
+	// 加密文章正文与摘要不进索引：FTS 行可被任意查询读出，写进去等于绕开口令保护
+	const ftsVisible = !mapped.password;
 	const ftsInsert = env.DB.prepare(`
     INSERT INTO posts_fts (slug, title, excerpt, content)
     VALUES (?, ?, ?, ?)
-  `).bind(decoded, String(frontmatter.title), mapped.excerpt || "", plain);
+  `).bind(
+		decoded,
+		String(frontmatter.title),
+		ftsVisible ? mapped.excerpt || "" : "",
+		ftsVisible ? plain : "",
+	);
 
 	// 正文先写 R2 版本化 key，成功后才跑 D1 批量切换指针：R2 失败时旧指针/旧正文完整保留
-	// （D1 批量失败仅残留 R2 孤儿对象，由对账脚本清理）；内容未变时跳过写直接复用旧指针
+	// （D1 批量失败仅残留本次新对象，无指针引用；旧对象此时仍被引用，不能提前删）
+	// 内容未变时跳过写直接复用旧指针
 	const prevRow = await env.DB.prepare(
 		"SELECT r2_key FROM posts WHERE slug = ?",
 	)
@@ -498,6 +566,19 @@ export async function upsertPost(
 	// 清除 WikiLink 缓存，确保后续请求获取最新数据
 	clearWikiLinkCache();
 	await bumpContentVersion(env);
+
+	// 指针切换成功后才回收上一版对象：放最后一步，失败只留孤儿对象、不影响保存结果。
+	// put 之前不能删（D1 批量失败会丢正文）；r2_key !== r2Key 保证不误删当前正在使用的 key。
+	if (prevRow?.r2_key && prevRow.r2_key !== r2Key) {
+		try {
+			await env.BUCKET.delete(prevRow.r2_key);
+		} catch (e) {
+			console.warn(
+				`[posts] R2 旧正文删除失败（孤儿对象）key=${prevRow.r2_key} slug=${decoded}`,
+				e,
+			);
+		}
+	}
 
 	return { slug: decoded, r2Key };
 }

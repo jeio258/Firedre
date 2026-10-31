@@ -8,8 +8,9 @@ export const prerender = false;
 // 重定向最大跳数：超出即放弃（→ 502），避免重定向环
 const MAX_REDIRECTS = 3;
 
-// 上游回源超时：慢/挂起图源不得长期占用 Worker 并发槽位（同 fetchRetry 默认）
-const UPSTREAM_TIMEOUT_MS = 10_000;
+// 上游回源超时：移动端弱网下 10s 会长期占住 Worker 并发槽位（首页多张封面并行取图，
+// 一张慢图能把队列拖到 LCP 数秒），6s 后快速 502 让前端 CoverImage 兜底换图
+const UPSTREAM_TIMEOUT_MS = 6_000;
 
 // 远程封面同源代理：按宽度请求 Cloudflare 图像缩放；缩放不可用时透传原图，失败时 302 回退原图
 export const GET: APIRoute = async ({ request }) => {
@@ -50,11 +51,24 @@ export const GET: APIRoute = async ({ request }) => {
 		request,
 	);
 
-	// 手动构造 302（Response.redirect 的 headers 不可变，外层 middleware 无法追加安全头）
 	// 安全：上游失败/非图片时不 302 回退到用户可控 URL（开放重定向/钓鱼面），
-	// 返回 502 由前端 CoverImage 的错误兜底接管（显示占位/换 API）
-	const redirectBack = () =>
-		new Response("Upstream image unavailable", { status: 502 });
+	// 改返回固定内容的中性灰占位 SVG——壁纸等无前端兜底的消费点不再空白；
+	// CoverImage 的 apiUrls 换源重试依赖 img error 触发，随机封面（image==="api"）模式下
+	// 该路径会被占位短路，属已接受的取舍（备用 API 直连慢网下同样可能挂）
+	const PLACEHOLDER_SVG =
+		'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 9">' +
+		'<rect width="16" height="9" fill="#d4d4d8"/>' +
+		'<path d="M0 9 L5.5 3.5 L8.5 6.5 L11 4.5 L16 9 Z" fill="#c4c6cb"/>' +
+		"</svg>";
+	// 短 TTL：占位是暂态，图床恢复后几分钟内自愈；不写 caches.default（仅成功路径 put）
+	const placeholderResponse = () =>
+		new Response(PLACEHOLDER_SVG, {
+			status: 200,
+			headers: {
+				"content-type": "image/svg+xml",
+				"cache-control": "public, max-age=300, stale-while-revalidate=3600",
+			},
+		});
 
 	// 项目全局类型中 caches.default 仅声明 match/put
 	type ProxyCache = {
@@ -116,19 +130,23 @@ export const GET: APIRoute = async ({ request }) => {
 					if (!next) break; // 目标不安全或非 https → 不跟随
 					current = next;
 				}
-				if (!upstream) return redirectBack();
+				if (!upstream) return placeholderResponse();
 				const contentType = upstream.headers.get("content-type") || "";
 				if (
 					!upstream.ok ||
 					!upstream.body ||
 					!contentType.startsWith("image/")
 				) {
-					return redirectBack();
+					return placeholderResponse();
 				}
 				const headers = new Headers();
 				headers.set("content-type", contentType);
-				// 浏览器 1 小时（随机图刷新节奏）；边缘 1 天（保证速度，回源至多 1 次/天）
-				headers.set("cache-control", "public, max-age=3600, s-maxage=86400");
+				// 浏览器 1h、边缘 1 天：随机壁纸需要保留换图节奏，不能按天粘住；
+				// 过期后 stale-while-revalidate 先回旧图、后台再验证，避免首屏无图
+				headers.set(
+					"cache-control",
+					"public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800",
+				);
 				const resp = new Response(upstream.body, { headers });
 				if (cache) {
 					try {
@@ -139,7 +157,7 @@ export const GET: APIRoute = async ({ request }) => {
 				}
 				return resp;
 			} catch {
-				return redirectBack();
+				return placeholderResponse();
 			}
 		},
 	);

@@ -29,7 +29,6 @@ let pwdError = $state("");
 let pwdSaving = $state(false);
 
 let collapsed = $state(false);
-let s3open = $state(false);
 let settingsCat = $state(0);
 
 function toggleCollapse() {
@@ -57,10 +56,6 @@ function toggleSidebar() {
 		toggleCollapse();
 	}
 }
-function toggleS3() {
-	s3open = !s3open;
-}
-
 const VIEWS: Record<string, () => Promise<{ default: unknown }>> = {
 	dashboard: () => import("./AdminDashboard.svelte"),
 	posts: () => import("./AdminPostList.svelte"),
@@ -153,16 +148,6 @@ async function navigate(pathname: string) {
 	await render(parsed.section, parsed.slug);
 	sidebarOpen = false;
 	userMenuOpen = false;
-}
-function goSettings(cat: number) {
-	settingsCat = cat;
-	s3open = true;
-	if (section === "settings") {
-		render("settings");
-	} else {
-		window.history.pushState({}, "", "/admin/settings/");
-		navigate("/admin/settings/");
-	}
 }
 
 async function handleNav(event: MouseEvent) {
@@ -341,15 +326,11 @@ onMount(() => {
 			<div class="backdrop open" onclick={() => (sidebarOpen = false)}></div>
 		{/if}
 
-				<AdminSidebar
+		<AdminSidebar
 			open={sidebarOpen}
 			section={section}
-			settingsCat={settingsCat}
-			s3open={s3open}
 			username={username}
 			onClose={() => (sidebarOpen = false)}
-			onToggleS3={toggleS3}
-			onGoSettings={goSettings}
 		/>
 
 		<div class="body">
@@ -363,14 +344,17 @@ onMount(() => {
 					<h1 class="crumb-page">{titleOf(section)}</h1>
 				</div>
 				<div class="top-actions">
-					<button class="btn btn-primary" onclick={saveAll} disabled={savingAll}>
-						{@html iconSvg("save")}<span class="btn-label">保存全部</span>
-					</button>
-				<a class="btn btn-primary" href="/admin/posts/new/">
-					{@html iconSvg("plus")}<span class="btn-label">新建文章</span>
-				</a>
-				<AdminThemeSwitch />
-				<a class="icon-btn site-ext" href="/" target="_blank" rel="noopener" aria-label="预览站点">
+					{#if section === "settings"}
+						<button class="btn btn-primary save-all" onclick={saveAll} disabled={savingAll}>
+							{@html iconSvg("save")}<span class="btn-label">保存全部</span>
+						</button>
+					{/if}
+					<a class="btn btn-ghost new-post" href="/admin/posts/new/" aria-label="新建文章">
+						{@html iconSvg("plus")}<span class="btn-label">新建文章</span>
+					</a>
+					<span class="actions-divider" aria-hidden="true"></span>
+					<span class="theme-slot"><AdminThemeSwitch /></span>
+					<a class="icon-btn site-ext" href="/" target="_blank" rel="noopener" aria-label="预览站点">
 						{@html iconSvg("external")}
 					</a>
 					<div class="user-menu">
@@ -407,13 +391,13 @@ onMount(() => {
 						{/if}
 					</div>
 				</div>
-		</header>
+			</header>
 
-		<div class="save-toast" class:show={saveToast} class:err={saveToastKind === "err"}>
-			{saveToast}
-		</div>
+			<div class="save-toast" class:show={saveToast} class:err={saveToastKind === "err"}>
+				{saveToast}
+			</div>
 
-		<div class="content">
+			<div class="content">
 				<main class="main">
 					{#if viewError}
 						<div class="admin-error">{viewError}</div>

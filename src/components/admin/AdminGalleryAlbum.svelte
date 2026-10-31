@@ -38,11 +38,54 @@ let passwordSaving = $state(false);
 
 let imgbedEnabled = $state(false);
 let imgbedEndpoint = $state("");
+let imgbedToken = $state("");
 let imgbedDir = $state("");
-let imgbedDirSaving = $state(false);
-let imgbedDirMsg = $state("");
+let imgbedSaving = $state(false);
+let imgbedTesting = $state(false);
 let imgbedMsg = $state("");
+let imgbedTestMsg = $state("");
 let imgbedFetching = $state(false);
+
+type UploadStatus = "pending" | "uploading" | "done" | "error";
+type UploadItem = {
+	id: number;
+	file: File;
+	status: UploadStatus;
+	progress: number;
+	error: string;
+};
+let uploadOpen = $state(false);
+let uploading = $state(false);
+let uploadQueue: UploadItem[] = $state([]);
+let uploadIdSeq = 0;
+let fileInput: HTMLInputElement | null = $state(null);
+
+let uploadBig = $derived(
+	uploadQueue.length > 3 ||
+		uploadQueue.some((i) => i.file.size > 8 * 1024 * 1024),
+);
+let uploadDone = $derived(
+	uploadQueue.filter((i) => i.status === "done").length,
+);
+let uploadCurrent = $derived(
+	uploadQueue.find((i) => i.status === "uploading")?.file.name ?? "",
+);
+let uploadPercent = $derived(
+	uploadQueue.length
+		? Math.round(
+				uploadQueue.reduce(
+					(sum, i) =>
+						sum +
+						(i.status === "done"
+							? 100
+							: i.status === "uploading"
+								? i.progress
+								: 0),
+					0,
+				) / uploadQueue.length,
+			)
+		: 0,
+);
 
 function parsePhotosText(text: string) {
 	return text
@@ -68,33 +111,187 @@ async function loadImgbedStatus() {
 		const data = await apiJson<{
 			imgbedEnabled?: boolean;
 			imgbedEndpoint?: string;
+			imgbedToken?: string;
 			imgbedDir?: string;
 		}>("/api/settings/?group=gallery");
 		imgbedEnabled = data.imgbedEnabled === true;
 		imgbedEndpoint = data.imgbedEndpoint ?? "";
+		imgbedToken = data.imgbedToken ?? "";
 		imgbedDir = data.imgbedDir ?? "";
 	} catch {
 		// 读取失败保持默认状态
 	}
 }
 
-async function saveImgbedDir() {
-	imgbedDirSaving = true;
-	imgbedDirMsg = "";
+async function saveImgbed() {
+	imgbedSaving = true;
+	imgbedMsg = "";
+	imgbedTestMsg = "";
 	try {
 		await apiJson("/api/settings/", {
 			method: "PUT",
 			headers: { "Content-Type": "application/json" },
 			body: JSON.stringify({
 				group: "gallery",
-				data: { imgbedDir: imgbedDir.trim() },
+				data: {
+					imgbedEnabled: true,
+					imgbedEndpoint: imgbedEndpoint.trim(),
+					imgbedToken: imgbedToken.trim(),
+					imgbedDir: imgbedDir.trim(),
+				},
 			}),
 		});
-		imgbedDirMsg = "已保存图床目录（留空 = 根目录）";
+		imgbedEnabled = true;
+		imgbedMsg = "已保存并启用图床 API";
 	} catch (err) {
-		imgbedDirMsg = err instanceof Error ? err.message : "网络错误";
+		imgbedMsg = err instanceof Error ? err.message : "网络错误";
 	} finally {
-		imgbedDirSaving = false;
+		imgbedSaving = false;
+	}
+}
+
+async function disableImgbed() {
+	imgbedSaving = true;
+	imgbedMsg = "";
+	try {
+		await apiJson("/api/settings/", {
+			method: "PUT",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({
+				group: "gallery",
+				data: { imgbedEnabled: false },
+			}),
+		});
+		imgbedEnabled = false;
+		imgbedMsg = "已禁用图床 API";
+	} catch (err) {
+		imgbedMsg = err instanceof Error ? err.message : "网络错误";
+	} finally {
+		imgbedSaving = false;
+	}
+}
+
+async function testImgbed() {
+	imgbedTesting = true;
+	imgbedTestMsg = "";
+	try {
+		const data = await apiJson<{ count?: number }>(
+			"/api/gallery/imgbed-test/",
+			{
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({
+					endpoint: imgbedEndpoint.trim(),
+					token: imgbedToken.trim(),
+					dir: imgbedDir.trim(),
+				}),
+			},
+		);
+		imgbedTestMsg = `已连接 · 图床内 ${data.count ?? 0} 个文件`;
+	} catch (err) {
+		imgbedTestMsg = err instanceof Error ? err.message : "网络错误";
+	} finally {
+		imgbedTesting = false;
+	}
+}
+
+function appendPhoto(url: string, type?: string) {
+	if (!url) return;
+	const line = type ? `${url} ${type}` : url;
+	photosText = photosText.trim()
+		? `${photosText.replace(/\s+$/, "")}\n${line}`
+		: line;
+	photos = parsePhotosText(photosText);
+}
+
+function openUpload() {
+	uploadQueue = [];
+	uploadOpen = true;
+}
+
+function closeUpload() {
+	if (uploading) return;
+	uploadOpen = false;
+	uploadQueue = [];
+}
+
+function onPickFiles(e: Event) {
+	const input = e.currentTarget as HTMLInputElement;
+	const files = Array.from(input.files ?? []);
+	input.value = "";
+	if (!files.length) return;
+	for (const file of files) {
+		uploadQueue.push({
+			id: ++uploadIdSeq,
+			file,
+			status: "pending",
+			progress: 0,
+			error: "",
+		});
+	}
+	if (!uploading) void runUploadQueue();
+}
+
+function uploadOne(item: UploadItem): Promise<{ url: string; type?: string }> {
+	return new Promise((resolve, reject) => {
+		const xhr = new XMLHttpRequest();
+		const fd = new FormData();
+		fd.append("file", item.file);
+		xhr.open("POST", `/api/gallery/${encodeURIComponent(slug)}/photos/`);
+		xhr.upload.onprogress = (e) => {
+			if (e.lengthComputable)
+				item.progress = Math.round((e.loaded / e.total) * 100);
+		};
+		xhr.onload = () => {
+			if (xhr.status >= 200 && xhr.status < 300) {
+				try {
+					const data = JSON.parse(xhr.responseText) as {
+						url?: string;
+						type?: string;
+					};
+					if (!data.url) {
+						reject(new Error("上传响应缺少 url"));
+						return;
+					}
+					resolve({ url: data.url, type: data.type });
+				} catch {
+					reject(new Error("上传响应解析失败"));
+				}
+			} else {
+				let msg = `上传失败（HTTP ${xhr.status}）`;
+				try {
+					const data = JSON.parse(xhr.responseText) as { error?: string };
+					if (data?.error) msg = data.error;
+				} catch {
+					// 非 JSON 响应体，保留 HTTP 状态提示
+				}
+				reject(new Error(msg));
+			}
+		};
+		xhr.onerror = () => reject(new Error("网络错误"));
+		xhr.send(fd);
+	});
+}
+
+async function runUploadQueue() {
+	uploading = true;
+	try {
+		for (const item of uploadQueue) {
+			if (item.status !== "pending") continue;
+			item.status = "uploading";
+			item.progress = 0;
+			try {
+				const res = await uploadOne(item);
+				item.status = "done";
+				appendPhoto(res.url, res.type);
+				await save();
+			} catch (err) {
+				item.status = "error";
+				item.error = err instanceof Error ? err.message : "网络错误";
+			}
+		}
+	} finally {
+		uploading = false;
 	}
 }
 
@@ -281,243 +478,233 @@ onMount(() => {
 });
 </script>
 
-<div class="crud-page" style="max-width:none">
-	<div class="crud-head">
+<div class="ui-page">
+	<div class="ui-head">
 		<div>
-			<h2>{isNew ? "创建相册" : `相册：${slug}`}</h2>
-			<p class="crud-sub">
-				<a href="/admin/gallery/" class="muted">← 返回相册列表</a>
+			<h2 class="ui-title">{isNew ? "创建相册" : `相册：${slug}`}</h2>
+			<p class="ui-sub">
+				<a href="/admin/gallery/">← 返回相册列表</a>{#if message} · {message}{/if}
 			</p>
 		</div>
-		<div class="crud-head-actions">
-			{#if isNew}
-				<input class="slug-input" type="text" bind:value={newSlug} placeholder="相册 slug（必填）" autocomplete="off" />
-			{/if}
-			{#if message}
-				<span class="crud-msg">{message}</span>
-			{/if}
+		<div class="ui-acts">
 			{#if !isNew}
-				<button class="btn-danger-text" onclick={removeAlbum} disabled={saving}>删除相册</button>
+				<button class="ui-btn" onclick={removeAlbum} disabled={saving}>删除相册</button>
 			{/if}
-			<button class="btn-primary" onclick={save} disabled={saving}>
+			<button class="ui-btn ui-btn-primary" onclick={save} disabled={saving}>
 				{saving ? "保存中…" : isNew ? "创建" : "保存"}
 			</button>
 		</div>
 	</div>
 
 	{#if loaded}
-		<div class="editor-layout" style="grid-template-columns:1fr 300px">
-			<div>
-				<div class="card">
-					<h3 class="panel-title">照片（点击可预览）</h3>
-					{#if photos.length}
-						<div class="gal-grid">
-							{#each photos as p}
-								<div
-									class="gal-tile"
-									style={p.url ? `background-image:url('${p.url}')` : ""}
-								>
-									{#if p.type === "video"}<span class="tile-badge">视频</span>{/if}
-								</div>
-							{/each}
-						</div>
-					{/if}
-					<label class="crud-field full" style="margin-top:.9rem">
-						<span>照片列表（每行一个 URL，可选 type）</span>
-						<textarea class="ctrl mono" rows="6" bind:value={photosText} placeholder={"https://…/1.jpg\nhttps://…/2.jpg video"}></textarea>
-					</label>
-					{#if imgbedEnabled}
-						<div class="row-flex" style="margin-top:.6rem">
-							<span class="imgbed-info">
-								图床：{imgbedEndpoint || "（未设置端点）"} ｜ 目录：{imgbedDir || "（根目录）"}
-							</span>
-							<button class="btn-primary" onclick={fetchFromImgbed} disabled={imgbedFetching}>
-								{imgbedFetching ? "拉取中…" : "从图床获取图片"}
-							</button>
-						</div>
-					{:else}
-						<p class="imgbed-info" style="margin-top:.6rem">
-							图床 API 未启用。请先在<a href="/admin/settings/" class="link">站点设置 → 相册</a>配置「图床 API 端点 + 密钥」并启用。
-						</p>
-					{/if}
-					{#if imgbedMsg}
-						<p class="hint-msg">{imgbedMsg}</p>
-					{/if}
-				</div>
 
-				<div class="card" style="margin-top:1rem">
-					<h3 class="panel-title">访问密码与图床</h3>
-					<label class="crud-field full">
-						<span>相册访问密码（存 D1，不写入文件）</span>
-						<div class="row-flex">
-							<input class="ctrl" type="password" bind:value={passwordInput} placeholder={hasPassword ? "已设置密码，输入新密码可修改" : "设置访问密码"} autocomplete="off" />
-							<button class="btn-primary" onclick={savePassword} disabled={passwordSaving}>
-								{passwordSaving ? "保存中…" : "保存密码"}
-							</button>
-							{#if hasPassword}
-								<button class="btn-ghost" onclick={clearPassword} disabled={passwordSaving}>清除密码</button>
-							{/if}
-						</div>
-					</label>
-					<label class="crud-field full">
-						<span>图床目录 ?dir=（留空=根目录）</span>
-						<div class="row-flex">
-							<input class="ctrl" type="text" bind:value={imgbedDir} placeholder="图床目录 ?dir=" autocomplete="off" />
-							<button class="btn-primary" onclick={saveImgbedDir} disabled={imgbedDirSaving}>
-								{imgbedDirSaving ? "保存中…" : "保存目录"}
-							</button>
-						</div>
-					</label>
-					{#if passwordMsg}
-						<p class="hint-msg">{passwordMsg}</p>
-					{/if}
-					{#if imgbedDirMsg}
-						<p class="hint-msg">{imgbedDirMsg}</p>
-					{/if}
-				</div>
-			</div>
-
-			<div class="side-stack">
-				<div class="card">
-					<h3 class="panel-title">相册信息</h3>
+			<section class="ui-card">
+				<div class="ui-card-h">相册信息<span class="ui-sub">名称与访问路径必填</span></div>
+				<div class="ui-card-b">
 					<div class="stack-fields">
-						<label class="crud-field">
-							<span>名称</span>
-							<input class="ctrl" type="text" bind:value={formTitle} placeholder="相册标题" autocomplete="off" />
-						</label>
-						<label class="crud-field">
-							<span>封面备注</span>
-							<input class="ctrl" type="text" bind:value={formCover} placeholder="封面图片地址（可选）" autocomplete="off" />
-						</label>
-						<label class="crud-field">
-							<span>访问路径</span>
-							{#if isNew}
-								<input class="ctrl" type="text" bind:value={newSlug} placeholder="english-slug" autocomplete="off" />
-							{:else}
-								<input class="ctrl" type="text" value={slug} disabled />
-							{/if}
-						</label>
-						<label class="crud-field">
-							<span>日期</span>
-							<input class="ctrl" type="text" bind:value={formDate} placeholder="如 2026-08-31" autocomplete="off" />
-						</label>
-						<label class="crud-field">
-							<span>地点</span>
-							<input class="ctrl" type="text" bind:value={formLocation} placeholder="如 杭州市" autocomplete="off" />
-						</label>
-						<label class="crud-field">
-							<span>标签（逗号分隔）</span>
-							<input class="ctrl" type="text" bind:value={formTags} placeholder="如 旅行, 风景" autocomplete="off" />
-						</label>
-						<label class="crud-field">
-							<span>描述</span>
-							<textarea class="ctrl" rows="3" bind:value={formDesc} placeholder="相册描述（可选）"></textarea>
-						</label>
-						<label class="check-line">
-							<Switch on={hadEncrypted} label="加密相册" toggle={() => (hadEncrypted = !hadEncrypted)} />
-							<span class="check-text">加密相册</span>
-						</label>
+						<div class="ui-grid">
+							<label class="ui-field">
+								<span class="ui-label">名称</span>
+								<input class="ui-input" type="text" bind:value={formTitle} placeholder="相册标题" autocomplete="off" />
+							</label>
+							<label class="ui-field">
+								<span class="ui-label">封面备注</span>
+								<input class="ui-input" type="text" bind:value={formCover} placeholder="封面图片地址（可选）" autocomplete="off" />
+							</label>
+							<label class="ui-field">
+								<span class="ui-label">日期</span>
+								<input class="ui-input" type="text" bind:value={formDate} placeholder="如 2026-08-31" autocomplete="off" />
+							</label>
+							<label class="ui-field">
+								<span class="ui-label">地点</span>
+								<input class="ui-input" type="text" bind:value={formLocation} placeholder="如 杭州市" autocomplete="off" />
+							</label>
+							<label class="ui-field">
+								<span class="ui-label">标签（逗号分隔）</span>
+								<input class="ui-input" type="text" bind:value={formTags} placeholder="如 旅行, 风景" autocomplete="off" />
+							</label>
+							<label class="ui-field">
+								<span class="ui-label">访问路径（slug）</span>
+								{#if isNew}
+									<input class="ui-input" type="text" bind:value={newSlug} placeholder="english-slug" autocomplete="off" />
+								{:else}
+									<input class="ui-input" type="text" value={slug} disabled />
+								{/if}
+							</label>
+							<label class="ui-field" style="grid-column:1/-1">
+								<span class="ui-label">描述</span>
+								<textarea class="ga-area" rows="3" bind:value={formDesc} placeholder="相册描述（可选）"></textarea>
+							</label>
+							<label class="check-line" style="grid-column:1/-1">
+								<Switch on={hadEncrypted} label="加密相册" toggle={() => (hadEncrypted = !hadEncrypted)} />
+								<span class="check-text">加密相册</span>
+							</label>
+						</div>
 					</div>
 				</div>
+			</section>
+
+		<section class="ui-card">
+			<div class="ui-card-h">
+				图床 API
+				{#if imgbedEnabled}
+					<span class="ui-badge">已启用</span>
+				{:else if imgbedEndpoint && imgbedToken}
+					<span class="ui-badge">已配置</span>
+				{:else}
+					<span class="ui-badge ui-badge-warn">未配置</span>
+				{/if}
 			</div>
-		</div>
+			<div class="ui-card-b">
+				<div class="ui-grid imgbed-grid">
+					<label class="ui-field">
+						<span class="ui-label">API 端点</span>
+						<input class="ui-input" type="text" bind:value={imgbedEndpoint} placeholder="https://…" autocomplete="off" />
+					</label>
+					<label class="ui-field">
+						<span class="ui-label">密钥 Token</span>
+						<input class="ui-input" type="password" bind:value={imgbedToken} autocomplete="new-password" />
+					</label>
+					<label class="ui-field">
+						<span class="ui-label">目录</span>
+						<input class="ui-input" type="text" bind:value={imgbedDir} placeholder="album" autocomplete="off" />
+					</label>
+				</div>
+				<div class="ga-row-flex">
+					<button class="ui-btn" onclick={testImgbed} disabled={imgbedTesting}>
+						{imgbedTesting ? "测试中…" : "测试连接"}
+					</button>
+					<button class="ui-btn ui-btn-primary" onclick={saveImgbed} disabled={imgbedSaving}>
+						{imgbedSaving ? "保存中…" : "保存并启用"}
+					</button>
+					{#if imgbedEnabled}
+						<button class="ui-btn ui-btn-ghost" onclick={disableImgbed} disabled={imgbedSaving}>禁用</button>
+					{/if}
+				</div>
+				{#if imgbedMsg}
+					<p class="ui-sub">{imgbedMsg}</p>
+				{/if}
+				{#if imgbedTestMsg}
+					<p class="ui-sub">{imgbedTestMsg}</p>
+				{/if}
+			</div>
+		</section>
+		<section class="ui-card">
+					<div class="ui-card-h card-h-up">
+						照片
+						<span class="ui-sub">点击可预览</span>
+						<button
+							class="ui-btn ui-btn-sm ui-btn-primary up-btn"
+							onclick={openUpload}
+							disabled={isNew}
+							title={isNew ? "先保存相册再上传" : "上传到 R2"}
+						>上传</button>
+					</div>
+					<div class="ui-card-b">
+						{#if photos.length}
+							<div class="photo-grid">
+								{#each photos as p}
+									<div
+										class="photo-tile"
+										style={p.url ? `background-image:url('${p.url}')` : ""}
+									>
+										{#if p.type === "video"}<span class="ui-badge tile-tag">视频</span>{/if}
+									</div>
+								{/each}
+							</div>
+						{:else}
+							<div class="ui-empty">暂无照片，在下方粘贴图片地址或从图床获取</div>
+						{/if}
+						<label class="ui-field ga-field-wide">
+							<span class="ui-label">照片列表（每行一个 URL，可选 type）</span>
+							<textarea class="ga-area" rows="6" bind:value={photosText} placeholder={"https://…/1.jpg\nhttps://…/2.jpg video"}></textarea>
+						</label>
+						{#if imgbedEnabled}
+							<div class="ga-row-flex">
+								<span class="ui-sub">
+									图床：{imgbedEndpoint || "（未设置端点）"} ｜ 目录：{imgbedDir || "（根目录）"}
+								</span>
+								<button class="ui-btn ui-btn-primary" onclick={fetchFromImgbed} disabled={imgbedFetching}>
+									{imgbedFetching ? "拉取中…" : "从图床获取图片"}
+								</button>
+							</div>
+						{:else}
+							<p class="ui-sub">
+								图床 API 未启用，可在上方「图床 API」卡配置端点与密钥并启用。
+							</p>
+						{/if}
+						{#if imgbedMsg}
+							<p class="ui-sub">{imgbedMsg}</p>
+						{/if}
+					</div>
+				</section>
+		<section class="ui-card">
+					<div class="ui-card-h">访问密码</div>
+					<div class="ui-card-b">
+						<label class="ui-field ga-field-tall">
+							<span class="ui-label">相册访问密码（存 D1，不写入文件）</span>
+							<div class="ga-row-flex">
+								<input class="ui-input" type="password" bind:value={passwordInput} placeholder={hasPassword ? "已设置密码，输入新密码可修改" : "设置访问密码"} autocomplete="off" />
+								<button class="ui-btn ui-btn-primary" onclick={savePassword} disabled={passwordSaving}>
+									{passwordSaving ? "保存中…" : "保存密码"}
+								</button>
+								{#if hasPassword}
+									<button class="ui-btn ui-btn-ghost" onclick={clearPassword} disabled={passwordSaving}>清除密码</button>
+								{/if}
+							</div>
+						</label>
+						{#if passwordMsg}
+							<p class="ui-sub">{passwordMsg}</p>
+						{/if}
+					</div>
+				</section>
 	{:else}
-		<div class="crud-empty">{message || "加载中…"}</div>
+		<div class="ui-card"><div class="ui-empty">{message || "加载中…"}</div></div>
 	{/if}
 </div>
 
-<style>
-	.slug-input {
-		padding: 0.46rem 0.65rem;
-		border: 1px solid var(--line-divider);
-		border-radius: 0.5rem;
-		background: transparent;
-		color: var(--deep-text);
-		font-size: 0.88rem;
-		width: 220px;
-	}
-	.stack-fields {
-		display: flex;
-		flex-direction: column;
-		gap: 0.8rem;
-	}
-	.crud-field.full {
-		margin-top: 0;
-	}
-	.ctrl {
-		padding: 0.48rem 0.65rem;
-		border: 1px solid var(--line-divider);
-		border-radius: 0.5rem;
-		background: transparent;
-		color: var(--deep-text);
-		font-size: 0.88rem;
-		width: 100%;
-		box-sizing: border-box;
-		font-family: inherit;
-	}
+{#if uploadOpen}
+	<div class="modal-mask" role="presentation">
+		<div class="modal-panel" role="dialog" aria-modal="true" aria-label="上传到 R2">
+			<div class="modal-head">
+				<span>上传到 R2{#if uploadQueue.length} · {uploadQueue.length} 个文件{/if}</span>
+				<button class="ui-btn ui-btn-sm" onclick={closeUpload} disabled={uploading}>关闭</button>
+			</div>
+			<div class="modal-body">
+				{#each uploadQueue as item (item.id)}
+					<div class="up-row">
+						<div class="up-thumb"></div>
+						<div class="up-main">
+							<span class="up-name">{item.file.name}</span>
+							{#if item.status === "uploading"}
+								<div class="up-bar"><div class="up-bar-fill" style={`width:${item.progress}%`}></div></div>
+							{:else if item.status === "done"}
+								<span class="ui-badge">已完成</span>
+							{:else if item.status === "error"}
+								<span class="ui-badge ui-badge-warn up-err">{item.error}</span>
+							{:else}
+								<span class="ui-sub">等待上传</span>
+							{/if}
+						</div>
+					</div>
+				{/each}
+				{#if !uploadQueue.length}
+					<div class="ui-empty">尚未选择文件</div>
+				{/if}
+			</div>
+			<div class="modal-foot">
+				<button class="ui-btn" onclick={() => fileInput?.click()} disabled={uploading}>继续添加</button>
+				<button class="ui-btn ui-btn-primary" onclick={closeUpload} disabled={uploading}>完成</button>
+			</div>
+		</div>
+	</div>
+{/if}
 
-	/* 移动端输入控件字号达物理 16px（admin 根字号恒 16px），防 iOS 聚焦缩放 */
-	@media (max-width: 767px) {
-		.ctrl {
-			font-size: 1rem;
-		}
-	}
-	.ctrl.mono {
-		font-family: ui-monospace, monospace;
-	}
-	textarea.ctrl {
-		min-height: 64px;
-		resize: vertical;
-	}
-	.row-flex {
-		display: flex;
-		align-items: center;
-		gap: 0.6rem;
-		flex-wrap: wrap;
-	}
-	.gal-tile {
-		background-size: cover;
-		background-position: center;
-		position: relative;
-	}
-	.tile-badge {
-		position: absolute;
-		bottom: 2px;
-		right: 2px;
-		background: rgba(0, 0, 0, 0.55);
-		color: #fff;
-		font-size: 0.6rem;
-		padding: 1px 4px;
-		border-radius: 3px;
-	}
-	.hint-msg {
-		margin: 0.4rem 0 0;
-		font-size: 0.82rem;
-		color: var(--success);
-	}
-	.imgbed-info {
-		color: var(--text-muted);
-		font-size: 0.85rem;
-	}
-	.link {
-		color: var(--primary);
-		text-decoration: underline;
-	}
-	@media (max-width: 1023px) {
-		.gal-grid {
-			grid-template-columns: repeat(4, 1fr);
-		}
-	}
-	@media (max-width: 767px) {
-		.slug-input {
-			width: 100%;
-		}
-		.row-flex {
-			flex-direction: column;
-			align-items: stretch;
-		}
-		.gal-grid {
-			grid-template-columns: repeat(2, 1fr);
-		}
-	}
-</style>
+{#if uploading && uploadBig}
+	<div class="up-fixed" role="status">
+		<span class="up-fixed-text">{uploadDone}/{uploadQueue.length} · {uploadCurrent}</span>
+		<div class="up-bar"><div class="up-bar-fill" style={`width:${uploadPercent}%`}></div></div>
+	</div>
+{/if}
+
+<input class="hidden-input" type="file" multiple accept="image/*,video/*" bind:this={fileInput} onchange={onPickFiles} />

@@ -18,23 +18,21 @@ const { class: className, style, widgetConfig } = Astro.props;
 
 const showTitle = widgetConfig?.showTitle !== false;
 
-// Firedre：站点设置里可关闭公告（统一走 runtime getter）
+// Firedre：公告内容单一真源为 D1 notice_board（后台公告管理页），
+// site_settings.announcement 仅存启停开关（显式 false 强制隐藏）
 const announcement = getAnnouncementConfig(Astro.locals);
-if (announcement.enable === false) {
+const notice = await getNotice(cfEnv);
+const title = notice?.title || i18n(I18nKey.announcement);
+const sections: NoticeSection[] = notice?.sections ?? [];
+const link = announcement.link;
+const closable = announcement.closable !== false;
+
+// 标题、正文、sections 全空则不渲染（title 的 i18n 兜底不参与判断）。
+const enabled = announcement.enable !== false;
+const hasContent = Boolean(notice?.title?.trim() || sections.length);
+if (!enabled || !hasContent) {
 	return null;
 }
-
-// Firedre：公告来自 D1（后台可编辑），fallback 到运行时配置
-const notice = await getNotice(cfEnv);
-const fallback = announcement;
-const title = notice?.title || fallback.title || i18n(I18nKey.announcement);
-const sections: NoticeSection[] = notice?.sections?.length
-	? notice.sections
-	: fallback.content
-		? [{ label: "", lines: [{ text: String(fallback.content) }] }]
-		: [];
-const link = fallback.link;
-const closable = fallback.closable !== false;
 ---
 
 <WidgetLayout
