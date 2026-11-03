@@ -12,6 +12,7 @@ import {
 import { listUserPerms, PERM_IDS } from "@server/auth/perms";
 import {
 	bootstrapOwner,
+	isValidEmail,
 	type RegisterEnv,
 	registerUser,
 	requestPasswordReset,
@@ -19,6 +20,7 @@ import {
 	resetPassword,
 	resolveUserEmail,
 	validatePassword,
+	verifySignupCode,
 	verifyTurnstile,
 } from "@server/auth/register";
 import {
@@ -34,6 +36,7 @@ import {
 	validateProfilePatch,
 	verifyPassword,
 } from "@server/auth/userSession";
+import { describeMailConfig, sendMail } from "@server/mail";
 import { withRateLimit } from "@server/utils/rateLimiter";
 import type { APIRoute } from "astro";
 import {
@@ -81,6 +84,15 @@ async function siteNameOf(): Promise<string> {
 		// 忽略，用默认名
 	}
 	return "Firedre";
+}
+
+/**
+ * 邮件通道是否就绪。只看服务端配置，与收件邮箱无关，
+ * 因此用它改注册文案不会破坏「注册接口对已存在邮箱返回相同响应」的防枚举约束。
+ */
+function mailReadiness(): { ready: boolean; missing: string[] } {
+	const cfg = describeMailConfig(cfEnv as RegisterEnv);
+	return { ready: cfg.missing.length === 0, missing: cfg.missing };
 }
 
 async function isRegistrationAllowed(): Promise<boolean> {
@@ -211,18 +223,38 @@ export const POST: APIRoute = async ({ params, request }) => {
 						return json({ message: outcome.message }, 400);
 
 					// created 与 duplicate 同响应（防枚举）
-					const envTag = registerEnv.ENVIRONMENT?.trim().toLowerCase();
-					const exposeVerifyUrl =
-						registerEnv.MAIL_DEBUG === "1" ||
-						(envTag && envTag !== "prod" && envTag !== "production");
+					const mail = mailReadiness();
+					if (!mail.ready)
+						console.error(
+							"[register] 邮件通道未就绪，验证信不会送达:",
+							mail.missing.join("、"),
+						);
+					// 通道配好了也可能被服务端拒信（如 QQ SMTP 535 授权码失效/风控），
+					// 这种失败必须如实告诉用户，否则用户等一封永远不来的信
+					const mailFailed =
+						outcome.kind === "created" && outcome.mailSent === false;
+					if (mailFailed)
+						console.error(
+							"[register] 验证邮件发送失败，账号已创建但投递未成功:",
+							body.email,
+						);
 					return jsonWithHeaders({
 						ok: true,
-						message:
-							"注册提交成功！我们已向你的邮箱发送验证链接，请查收并完成验证（24 小时内有效）。",
-						...(exposeVerifyUrl &&
+						mailState: !mail.ready
+							? "not_ready"
+							: mailFailed
+								? "failed"
+								: "sent",
+						message: !mail.ready
+							? "注册已提交，但本站邮件服务暂未就绪，验证码可能发不出去，请联系站长处理。"
+							: mailFailed
+								? "账号已创建，但验证码邮件投递失败（发信服务器拒绝），请点「重新发送」重试，或联系站长处理。"
+								: "注册提交成功！我们已向你的邮箱发送 6 位验证码，请查收并在下方输入（10 分钟内有效）。",
+						// 仅调试：MAIL_DEBUG=1 时回显验证码明文，联调用，生产不配置该变量
+						...(registerEnv.MAIL_DEBUG === "1" &&
 						outcome.kind === "created" &&
-						outcome.verifyUrl
-							? { devVerifyUrl: outcome.verifyUrl }
+						outcome.code
+							? { devCode: outcome.code }
 							: {}),
 					});
 				},
@@ -253,9 +285,65 @@ export const POST: APIRoute = async ({ params, request }) => {
 						siteOriginOf(request),
 						await siteNameOf(),
 					);
+					const mail = mailReadiness();
+					if (!mail.ready)
+						console.error(
+							"[resend] 邮件通道未就绪，验证信不会送达:",
+							mail.missing.join("、"),
+						);
 					return jsonWithHeaders({
 						ok: true,
-						message: "如果该邮箱已注册且尚未验证，验证邮件已发送，请查收。",
+						message: mail.ready
+							? "如果该邮箱已注册且尚未验证，验证码已发送，请查收。"
+							: "如果该邮箱已注册且尚未验证，本站邮件服务暂未就绪，验证码可能发不出去，请联系站长处理。",
+					});
+				},
+			);
+		}
+
+		// ── 验证码校验（10 次/时/IP；成功即签发会话；错误文案统一防枚举） ──
+		if (action === "verify-code") {
+			return await withRateLimit(
+				cfEnv,
+				request,
+				{
+					windowMs: 60 * 60_000,
+					maxRequests: 10,
+					scope: "verify-code",
+				},
+				async () => {
+					const body = (await request.json().catch(() => null)) as {
+						email?: string;
+						code?: string;
+					} | null;
+					if (!body) return json({ message: "请求体格式错误" }, 400);
+
+					const result = await verifySignupCode(
+						cfEnv.DB,
+						String(body.email || ""),
+						String(body.code || ""),
+					);
+					// 不区分「码错/过期/已作废」，响应一致防枚举
+					if (!result.ok)
+						return json(
+							{ message: "验证码错误或已过期，请重试或重新获取" },
+							400,
+						);
+
+					const user = await cfEnv.DB.prepare(
+						"SELECT id, role FROM users WHERE id = ?",
+					)
+						.bind(result.userId)
+						.first<{ id: string; role: string }>();
+					if (!user)
+						return json(
+							{ message: "验证码错误或已过期，请重试或重新获取" },
+							400,
+						);
+
+					const token = await createSessionToken(user.id, user.role, cfEnv);
+					return jsonWithHeaders({ ok: true, loggedIn: true }, 200, {
+						"Set-Cookie": buildUserSessionCookie(token, secure, true),
 					});
 				},
 			);
@@ -368,9 +456,17 @@ export const POST: APIRoute = async ({ params, request }) => {
 						siteOriginOf(request),
 						await siteNameOf(),
 					);
+					const mail = mailReadiness();
+					if (!mail.ready)
+						console.error(
+							"[forgot] 邮件通道未就绪，重置信不会送达:",
+							mail.missing.join("、"),
+						);
 					return json({
 						ok: true,
-						message: "如果该邮箱已注册，重置邮件已发送",
+						message: mail.ready
+							? "如果该邮箱已注册，重置邮件已发送"
+							: "如果该邮箱已注册，本站邮件服务暂未就绪，重置邮件可能发不出去，请联系站长处理。",
 					});
 				},
 			);
@@ -420,6 +516,55 @@ export const POST: APIRoute = async ({ params, request }) => {
 			return jsonWithHeaders({ ok: true }, 200, {
 				"Set-Cookie": buildClearUserSessionCookie(secure),
 			});
+		}
+
+		// ── 邮件通道自检：真发一封，回显配置摘要与失败原文（管理员；注册接口吞结果的缺口靠这里暴露） ──
+		if (action === "mail-test") {
+			const isAdmin = await verifyAdminRequest(request, cfEnv);
+			if (!isAdmin) return unauthorized();
+
+			const body = (await request.json().catch(() => null)) as {
+				to?: string;
+				provider?: string;
+			} | null;
+			const to = String(body?.to || "").trim();
+			if (!isValidEmail(to))
+				return json({ message: "收件邮箱格式不正确" }, 400);
+
+			// provider 可覆盖线上默认通道，用于单独验证 SMTP/Brevo 而不改动生产配置。
+			// SMTP 的 From 必须等于登录账号，否则 QQ 判伪造，故此处强制对齐 SMTP_USER。
+			const chan = String(body?.provider || "")
+				.trim()
+				.toLowerCase();
+			const testEnv =
+				chan === "smtp"
+					? {
+							...registerEnv,
+							MAIL_PROVIDER: "smtp",
+							MAIL_FROM: registerEnv.SMTP_USER || registerEnv.MAIL_FROM,
+						}
+					: chan === "brevo"
+						? { ...registerEnv, MAIL_PROVIDER: "brevo" }
+						: registerEnv;
+
+			const config = describeMailConfig(testEnv);
+			const result = await sendMail(testEnv, {
+				to,
+				subject: `邮件通道自检 - ${await siteNameOf()}`,
+				html: "<p>这是一封站点后台发出的邮件通道自检信，收到即表示发信通道可用。</p>",
+			});
+			return json(
+				{
+					ok: result.ok && !result.skipped,
+					channel: config.provider,
+					skipped: result.skipped ?? false,
+					reason: result.reason ?? null,
+					error: result.error ?? null,
+					config,
+				},
+				result.ok && !result.skipped ? 200 : 502,
+				"private",
+			);
 		}
 
 		// ── 用户管理：封禁/解封（管理员鉴权；封禁=登录 403 + getAuthUser 拒绝，即时生效） ──
@@ -635,6 +780,57 @@ export const GET: APIRoute = async ({ params, request }) => {
 					total: total?.n ?? 0,
 					page,
 					pageSize,
+				},
+				200,
+				"private",
+			);
+		}
+
+		// ── 邮件通道状态：配置摘要 + 最近 10 条发信记录（管理员，收件人脱敏） ──
+		if (action === "mail-status") {
+			const isAdmin = await verifyAdminRequest(request, cfEnv);
+			if (!isAdmin) return unauthorized();
+
+			const { results } = await cfEnv.DB.prepare(
+				`SELECT created_at, status, subject, detail,
+				        substr(to_email, 1, 1) || '***' AS to_masked
+				 FROM mail_log ORDER BY created_at DESC LIMIT 10`,
+			).all();
+			// Brevo 的 2xx 只代表"已接收"，真正投递结果在它自己的事件流里；
+			// 用 Worker 出站身份查询（本机 IP 通常不在账号白名单内，查不到）
+			let brevoEvents: unknown = null;
+			if (
+				(cfEnv as { MAIL_PROVIDER?: string }).MAIL_PROVIDER === "brevo" &&
+				(cfEnv as { BREVO_API_KEY?: string }).BREVO_API_KEY
+			) {
+				try {
+					const r = await fetch(
+						"https://api.brevo.com/v3/smtp/statistics/events?limit=8&sort=desc",
+						{
+							headers: {
+								"api-key": String(
+									(cfEnv as { BREVO_API_KEY?: string }).BREVO_API_KEY,
+								),
+								accept: "application/json",
+							},
+							signal: AbortSignal.timeout(8000),
+						},
+					);
+					brevoEvents = r.ok
+						? ((await r.json()) as { events?: unknown }).events
+						: {
+								error: `HTTP ${r.status}`,
+								body: (await r.text()).slice(0, 200),
+							};
+				} catch (e) {
+					brevoEvents = { error: (e as Error).message };
+				}
+			}
+			return json(
+				{
+					config: describeMailConfig(cfEnv as RegisterEnv),
+					recent: results || [],
+					brevoEvents,
 				},
 				200,
 				"private",

@@ -1,5 +1,6 @@
 // 邮件发送：provider 由 MAIL_PROVIDER 选择（smtp / brevo / none），见 ./index.ts。
 // 本文件只负责 Brevo HTTP 发信与邮件模板；SMTP 见 ./smtp.ts。
+import { escapeHtml } from "../../src/utils/escape-html";
 
 export interface MailEnv {
 	BREVO_API_KEY?: string;
@@ -24,6 +25,8 @@ export interface SendMailInput {
 export interface SendMailResult {
 	ok: boolean;
 	skipped?: boolean;
+	/** 未真正发信的原因（skipped 时用于区分 dev / 未配置） */
+	reason?: string;
 	error?: string;
 }
 
@@ -111,11 +114,48 @@ export function stripHtmlForLog(html: string): string {
 }
 
 /** Brevo HTTP 发信（失败重试 1 次，不记录日志；结果由 index.ts 统一落库） */
+// Brevo 对未验证发件人的是"先收下再异步拒绝"（事件流里 event=error），
+// 只看 HTTP 2xx 会误判成功，所以发送前先确认发件人已激活
+const senderCache = globalThis as {
+	__FIREDRE_BREVO_SENDERS__?: { at: number; list: string[] };
+};
+const SENDER_CACHE_MS = 5 * 60_000;
+
+async function verifiedSenders(apiKey: string): Promise<string[] | null> {
+	const cached = senderCache.__FIREDRE_BREVO_SENDERS__;
+	if (cached && Date.now() - cached.at < SENDER_CACHE_MS) return cached.list;
+	try {
+		const r = await fetch("https://api.brevo.com/v3/senders?limit=100", {
+			headers: { "api-key": apiKey, accept: "application/json" },
+			signal: AbortSignal.timeout(8000),
+		});
+		if (!r.ok) return null;
+		const data = (await r.json()) as {
+			senders?: { email?: string; active?: boolean }[];
+		};
+		const list = (data.senders ?? [])
+			.filter((x) => x.active && x.email)
+			.map((x) => String(x.email).toLowerCase());
+		senderCache.__FIREDRE_BREVO_SENDERS__ = { at: Date.now(), list };
+		return list;
+	} catch {
+		return null;
+	}
+}
+
 export async function sendViaBrevo(
 	apiKey: string,
 	sender: { name: string; email: string },
 	input: SendMailInput,
 ): Promise<SendMailResult> {
+	// 查询失败（网络/权限）时放行，交给真实发送结果判定，避免自己把自己卡死
+	const senders = await verifiedSenders(apiKey);
+	if (senders && !senders.includes(sender.email.toLowerCase())) {
+		return {
+			ok: false,
+			error: `Brevo 发件人 ${sender.email} 未验证：请到 Brevo → Senders 添加并点击验证邮件，或改用已验证地址`,
+		};
+	}
 	const payload = JSON.stringify({
 		sender: { name: sender.name, email: sender.email },
 		to: [{ email: input.to }],
@@ -170,26 +210,6 @@ function renderShell(opts: {
 </html>`;
 }
 
-export function renderVerifyEmail(opts: {
-	siteName: string;
-	url: string;
-	expireHours?: number;
-}): { subject: string; html: string } {
-	const hours = opts.expireHours ?? 24;
-	return {
-		subject: `验证你的邮箱 - ${opts.siteName}`,
-		html: renderShell({
-			siteName: opts.siteName,
-			heading: "验证你的邮箱",
-			intro:
-				"感谢注册！请点击下面的按钮完成邮箱验证，验证后即可登录并参与评论。",
-			buttonText: "验证邮箱",
-			url: opts.url,
-			expireText: `验证链接 ${hours} 小时内有效，仅可使用一次。`,
-		}),
-	};
-}
-
 export function renderResetEmail(opts: {
 	siteName: string;
 	url: string;
@@ -208,13 +228,4 @@ export function renderResetEmail(opts: {
 			expireText: `重置链接 ${hours} 小时内有效，仅可使用一次。`,
 		}),
 	};
-}
-
-export function escapeHtml(s: string): string {
-	return s
-		.replace(/&/g, "&amp;")
-		.replace(/</g, "&lt;")
-		.replace(/>/g, "&gt;")
-		.replace(/"/g, "&quot;")
-		.replace(/'/g, "&#39;");
 }

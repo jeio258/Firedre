@@ -1,6 +1,7 @@
 <script lang="ts">
 import { onMount } from "svelte";
-import { apiJson } from "@/lib/adminApi";
+import { apiJson, apiJsonCached } from "@/lib/adminApi";
+import { invalidate } from "@/lib/adminViewCache";
 
 type PostItem = {
 	slug: string;
@@ -23,8 +24,9 @@ async function load() {
 	loading = true;
 	error = "";
 	try {
-		const data = await apiJson<{ posts?: PostItem[] }>(
-			"/api/posts/?pageSize=200",
+		const data = await apiJsonCached<{ posts?: PostItem[] }>(
+			// mine=1：非站长作者只取自己的文章（站长不受影响）；与服务端归属过滤配套
+			"/api/posts/?pageSize=200&mine=1",
 		);
 		posts = data.posts || [];
 	} catch {
@@ -44,6 +46,7 @@ async function doDelete(slug: string): Promise<boolean> {
 		await apiJson(`/api/posts/${encodeURIComponent(slug)}/`, {
 			method: "DELETE",
 		});
+		invalidate("/api/posts/");
 		return true;
 	} catch (e) {
 		alert(e instanceof Error ? e.message : "删除失败");
