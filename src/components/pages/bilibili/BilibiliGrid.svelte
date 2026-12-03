@@ -5,6 +5,7 @@ import TabNav from "@/components/common/TabNav.svelte";
 import I18nKey from "@/i18n/i18nKey";
 import { i18n } from "@/i18n/translation";
 import type { StandardizedAnime } from "@/types/bilibili";
+import { matchesText } from "@/utils/list-filter";
 
 import BilibiliCard from "./BilibiliCard.svelte";
 import BilibiliDetailModal from "./BilibiliDetailModal.svelte";
@@ -94,11 +95,8 @@ let filteredItems = $derived(() => {
 	let result = [...items];
 
 	if (searchQuery.trim()) {
-		const query = searchQuery.trim().toLowerCase();
-		result = result.filter(
-			(item) =>
-				item.title.toLowerCase().includes(query) ||
-				item.originalTitle.toLowerCase().includes(query),
+		result = result.filter((item) =>
+			matchesText([item.title, item.originalTitle], searchQuery),
 		);
 	}
 

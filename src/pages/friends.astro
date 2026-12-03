@@ -8,6 +8,7 @@ import { friendsPageConfig } from "@/config";
 import I18nKey from "@/i18n/i18nKey";
 import { i18n } from "@/i18n/translation";
 import MainGridLayout from "@/layouts/MainGridLayout.astro";
+import { MATCHES_TEXT_INLINE_SCRIPT } from "@/utils/list-filter";
 
 // 运行时站点配置（后台可编辑；静态 config 为兜底）
 
@@ -202,6 +203,8 @@ const description =
     </div>
   )}
 
+  <script slot="head" is:inline set:html={MATCHES_TEXT_INLINE_SCRIPT} />
+
   <script slot="head" is:inline>
     if (!customElements.get("friend-filter")) {
       class FriendFilter extends HTMLElement {
@@ -244,7 +247,7 @@ const description =
           if (!container) return;
 
           const input = this.querySelector("[data-search]");
-          const query = (input?.value || "").toLowerCase().trim();
+          const query = input?.value || "";
           const cards = container.querySelectorAll(".friend-card");
 
           let hasVisible = false;
@@ -252,17 +255,16 @@ const description =
           cards.forEach((card) => {
             const cardEl = card;
             const tags = (cardEl.dataset.tags || "").split(",");
-            const name = (cardEl.querySelector(".font-bold")?.textContent || "").toLowerCase();
-            const desc = (cardEl.querySelector(".line-clamp-1")?.textContent || "").toLowerCase();
+            const name = cardEl.querySelector(".font-bold")?.textContent || "";
+            const desc = cardEl.querySelector(".line-clamp-1")?.textContent || "";
 
             const tagMatch =
               this.selectedTag === "all" ||
               (this.selectedTag && tags.includes(this.selectedTag));
-            const searchMatch =
-              !query ||
-              name.includes(query) ||
-              desc.includes(query) ||
-              tags.some((t) => t.toLowerCase().includes(query));
+            const searchMatch = window.__firedreMatchesText(
+              [name, desc, ...tags],
+              query,
+            );
 
             if (tagMatch && searchMatch) {
               cardEl.style.display = "";
