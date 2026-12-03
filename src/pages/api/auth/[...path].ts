@@ -42,26 +42,35 @@ export const prerender = false;
 function jsonWithHeaders(
 	data: unknown,
 	status = 200,
-	extraHeaders: Record<string, string> = {},
+	extraHeaders: Record<string, string | string[]> = {},
 ) {
-	return new Response(JSON.stringify(data), {
-		status,
-		headers: {
-			"Content-Type": "application/json; charset=utf-8",
-			"Cache-Control": "no-store",
-			...extraHeaders,
-		},
+	const headers = new Headers({
+		"Content-Type": "application/json; charset=utf-8",
+		"Cache-Control": "no-store",
 	});
+	for (const [name, value] of Object.entries(extraHeaders)) {
+		if (Array.isArray(value)) {
+			for (const one of value) headers.append(name, one);
+		} else {
+			headers.set(name, value);
+		}
+	}
+	return new Response(JSON.stringify(data), { status, headers });
 }
 
 function respond(result: AccountResult | Response) {
 	if (result instanceof Response) return result;
 	const status = result.status ?? 200;
 	if (result.noStore || result.cookie) {
+		const cookies = result.cookie
+			? Array.isArray(result.cookie)
+				? result.cookie
+				: [result.cookie]
+			: [];
 		return jsonWithHeaders(
 			result.body,
 			status,
-			result.cookie ? { "Set-Cookie": result.cookie } : {},
+			cookies.length ? { "Set-Cookie": cookies } : {},
 		);
 	}
 	return json(result.body, status, result.cache ?? "default");

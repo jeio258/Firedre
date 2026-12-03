@@ -1,6 +1,7 @@
 // 会话签发与身份解析集中在此，路由不再直接碰 Cookie 与用户查询。
 
 import type { CloudflareEnv } from "../../../types/env";
+import { buildClearAdminSessionCookie } from "../adminSession";
 import { getRequestClientIp } from "../loginRateLimit";
 import {
 	handleOauthCallback,
@@ -97,12 +98,15 @@ export async function loginAccount(input: {
 }
 
 export function logoutAccount(request: Request): AccountResult {
+	// 旧版 admin_session 已不再被接受；一并清除，避免历史 cookie 长期残留
+	const secure = new URL(request.url).protocol === "https:";
 	return {
 		noStore: true,
 		body: { ok: true },
-		cookie: buildClearUserSessionCookie(
-			new URL(request.url).protocol === "https:",
-		),
+		cookie: [
+			buildClearUserSessionCookie(secure),
+			buildClearAdminSessionCookie(secure),
+		],
 	};
 }
 

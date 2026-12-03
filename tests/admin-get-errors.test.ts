@@ -16,7 +16,6 @@ vi.mock("@server/auth/adminSession", () => ({
 		if (h.verifyThrows) throw new Error("SESSION_SECRET 未配置");
 		return h.verified;
 	},
-	getAuthenticatedAdminUsername: async () => "admin",
 }));
 
 vi.mock("@server/admin/stats", () => ({

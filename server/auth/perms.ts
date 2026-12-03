@@ -17,7 +17,6 @@ import {
 	type MongoAbility,
 } from "@casl/ability";
 import type { CloudflareEnv } from "../../types/env";
-import { getAuthenticatedAdminUsername } from "./adminSession";
 import { type AuthUser, getAuthIdentity } from "./userSession";
 
 // ---------- 权限点目录 ----------
@@ -290,7 +289,7 @@ export async function revokePerm(
 // ---------- 后台访问判定 ----------
 
 export interface BackendActor {
-	/** 传统 admin_users 会话（保留为后路，不破坏既有后台登录） */
+	/** 历史字段，仅为保持 /api/backend/me 响应形状；身份现已统一到 users */
 	viaAdminSession: boolean;
 	/** users 体系会话（管理员也是用户） */
 	user: AuthUser | null;
@@ -303,33 +302,29 @@ export interface BackendActor {
 }
 
 /**
- * 解析后台访问者：优先认传统 admin 会话；否则用 users 会话（role=admin 或持有权限点）。
+ * 解析后台访问者：统一用 users 会话（role=admin 或持有权限点）。
  * 返回 null 表示未登录/无权限。
  */
 export async function resolveBackendActor(
 	request: Request,
 	env: CloudflareEnv,
 ): Promise<BackendActor | null> {
-	// 两条身份来源互不依赖，并行取回：串行会各付一次 D1 往返（跨区约 0.3s/次）
-	const [adminUsername, identity] = await Promise.all([
-		getAuthenticatedAdminUsername(request, env),
-		getAuthIdentity(request, env),
-	]);
+	const identity = await getAuthIdentity(request, env);
 	const user = identity?.user ?? null;
 	const perms = identity ? identity.perms.filter(isKnownPerm) : [];
-	const isAdmin = Boolean(adminUsername) || user?.role === "admin";
+	const isAdmin = user?.role === "admin";
 	const canAccessBackend = isAdmin || perms.some((p) => PERM_IDS.includes(p));
 
 	if (!canAccessBackend) return null;
 
 	const role = isAdmin ? "admin" : (user?.role ?? "user");
 	return {
-		viaAdminSession: Boolean(adminUsername),
+		viaAdminSession: false,
 		user,
 		isAdmin,
 		perms,
 		canAccessBackend,
-		username: adminUsername || user?.name || "",
+		username: user?.name || "",
 		ability: buildAbility(role, perms),
 	};
 }
