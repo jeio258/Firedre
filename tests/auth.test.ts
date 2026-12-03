@@ -1,18 +1,52 @@
+import { DatabaseSync } from "node:sqlite";
 import bcrypt from "bcryptjs";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import {
 	ADMIN_SESSION_COOKIE,
-	type AdminAuthEnv,
-	buildSessionCookie,
-	createSessionToken,
-	getAuthenticatedAdminUsername,
-	getCookieValue,
-	getSecret,
-	getSessionUser,
+	buildClearAdminSessionCookie,
+	hasAdminRole,
 	isBcryptHash,
-	passwordFingerprint,
-	verifySessionToken,
+	verifyAdminRequest,
 } from "../server/auth/adminSession";
+import {
+	createSessionToken,
+	USER_SESSION_COOKIE,
+} from "../server/auth/userSession";
+import type { CloudflareEnv } from "../types/env";
+import { makeD1 } from "./helpers/d1";
+import { applyMigrations } from "./helpers/migrations";
+
+const SECRET = "test-user-session-secret-0123456789abcdef";
+
+let db: DatabaseSync;
+
+beforeEach(() => {
+	db = new DatabaseSync(":memory:");
+	applyMigrations(db);
+	db.exec("DELETE FROM admin_users");
+	db.exec("DELETE FROM users");
+});
+
+function testEnv(): CloudflareEnv {
+	return {
+		DB: makeD1(db),
+		USER_SESSION_SECRET: SECRET,
+	} as unknown as CloudflareEnv;
+}
+
+function seedUser(role = "user", banned = 0): string {
+	const id = crypto.randomUUID();
+	db.prepare(
+		"INSERT INTO users (id, email, email_verified, name, password, role, banned) VALUES (?, ?, 1, ?, ?, ?, ?)",
+	).run(id, `${id}@example.com`, `昵称-${id}`, "hash-1", role, banned);
+	return id;
+}
+
+function requestWithCookie(name: string, value: string): Request {
+	return new Request("https://example.com/admin/", {
+		headers: { Cookie: `${name}=${value}` },
+	});
+}
 
 describe("isBcryptHash", () => {
 	it("should return true for valid bcrypt hashes", async () => {
@@ -32,264 +66,116 @@ describe("isBcryptHash", () => {
 	});
 
 	it("should recognize all bcrypt variants", async () => {
-		// $2b$ is the most common
 		const hash2b = await bcrypt.hash("test", 10);
 		expect(hash2b.startsWith("$2b$")).toBe(true);
 		expect(isBcryptHash(hash2b)).toBe(true);
 	});
 });
 
-describe("getSecret", () => {
-	const testEnv: AdminAuthEnv = {};
-
-	it("should return SESSION_SECRET when configured", () => {
-		const env: AdminAuthEnv = { ...testEnv, SESSION_SECRET: "my-secret" };
-		expect(getSecret(env)).toBe("my-secret");
+describe("verifyAdminRequest 只认 users.role='admin'", () => {
+	it("未带会话 → 拒绝", async () => {
+		await expect(
+			verifyAdminRequest(new Request("https://example.com/admin/"), testEnv()),
+		).resolves.toBe(false);
 	});
 
-	it("should throw when SESSION_SECRET is missing", () => {
-		const env: AdminAuthEnv = { ...testEnv };
-		expect(() => getSecret(env)).toThrow("SESSION_SECRET 未配置");
+	it("普通用户 → 拒绝", async () => {
+		const id = seedUser("user");
+		const token = await createSessionToken(id, "user", testEnv());
+		await expect(
+			verifyAdminRequest(
+				requestWithCookie(USER_SESSION_COOKIE, token),
+				testEnv(),
+			),
+		).resolves.toBe(false);
 	});
 
-	it("should throw when SESSION_SECRET is empty string", () => {
-		const env: AdminAuthEnv = { ...testEnv, SESSION_SECRET: "" };
-		expect(() => getSecret(env)).toThrow("SESSION_SECRET 未配置");
+	it("users.role='admin' → 通过", async () => {
+		const id = seedUser("admin");
+		const token = await createSessionToken(id, "admin", testEnv());
+		await expect(
+			verifyAdminRequest(
+				requestWithCookie(USER_SESSION_COOKIE, token),
+				testEnv(),
+			),
+		).resolves.toBe(true);
 	});
 
-	it("should throw when SESSION_SECRET is whitespace only", () => {
-		const env: AdminAuthEnv = { ...testEnv, SESSION_SECRET: "   " };
-		expect(() => getSecret(env)).toThrow("SESSION_SECRET 未配置");
-	});
-});
-
-describe("createSessionToken & verifySessionToken", () => {
-	let mockEnv: AdminAuthEnv;
-
-	beforeEach(() => {
-		mockEnv = {
-			SESSION_SECRET: "test-secret-key-for-hmac",
-		};
+	it("被封禁的管理员 → 拒绝", async () => {
+		const id = seedUser("admin", 1);
+		const token = await createSessionToken(id, "admin", testEnv());
+		await expect(
+			verifyAdminRequest(
+				requestWithCookie(USER_SESSION_COOKIE, token),
+				testEnv(),
+			),
+		).resolves.toBe(false);
 	});
 
-	it("should create and verify a valid session token", async () => {
-		const token = await createSessionToken("admin", mockEnv);
-		expect(token).toContain(".");
-		const [payload, sig] = token.split(".");
-		expect(payload).toBeDefined();
-		expect(sig).toBeDefined();
-
-		const user = await getSessionUser(token, mockEnv);
-		expect(user).toBe("admin");
+	it("伪造签名的用户会话 → 拒绝", async () => {
+		const id = seedUser("admin");
+		const token = await createSessionToken(id, "admin", testEnv());
+		const tampered = `${token.split(".")[0]}.forged`;
+		await expect(
+			verifyAdminRequest(
+				requestWithCookie(USER_SESSION_COOKIE, tampered),
+				testEnv(),
+			),
+		).resolves.toBe(false);
 	});
 
-	it("should reject tampered tokens", async () => {
-		const token = await createSessionToken("admin", mockEnv);
-		const tampered = token + "tampered";
-		const user = await getSessionUser(tampered, mockEnv);
-		expect(user).toBeNull();
+	it("legacy admin_session cookie 不再被接受", async () => {
+		seedUser("admin");
+		await expect(
+			verifyAdminRequest(
+				requestWithCookie(ADMIN_SESSION_COOKIE, "legacy-token"),
+				testEnv(),
+			),
+		).resolves.toBe(false);
 	});
 
-	it("should reject tokens from different secret", async () => {
-		const token = await createSessionToken("admin", mockEnv);
-		const otherEnv = { ...mockEnv, SESSION_SECRET: "different-secret" };
-		const user = await getSessionUser(token, otherEnv);
-		expect(user).toBeNull();
-	});
-
-	it("should reject expired tokens (max age 4h)", async () => {
-		vi.useFakeTimers();
-		try {
-			vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));
-			const token = await createSessionToken("admin", mockEnv);
-			// 前进 5 小时（超过 4 小时有效期）
-			vi.setSystemTime(new Date("2026-01-01T05:00:00Z"));
-			const user = await getSessionUser(token, mockEnv);
-			expect(user).toBeNull();
-		} finally {
-			vi.useRealTimers();
-		}
-	});
-
-	it("should return null for invalid token format", async () => {
-		expect(await getSessionUser("invalid", mockEnv)).toBeNull();
-		expect(await getSessionUser("no-dot", mockEnv)).toBeNull();
+	it("同时带 legacy admin_session 与普通用户会话 → 仍拒绝", async () => {
+		const id = seedUser("user");
+		const token = await createSessionToken(id, "user", testEnv());
+		const request = new Request("https://example.com/admin/", {
+			headers: {
+				Cookie: `${ADMIN_SESSION_COOKIE}=legacy-token; ${USER_SESSION_COOKIE}=${token}`,
+			},
+		});
+		await expect(verifyAdminRequest(request, testEnv())).resolves.toBe(false);
 	});
 });
 
-describe("buildSessionCookie", () => {
-	it("should create HttpOnly cookie with correct attributes", () => {
-		const cookie = buildSessionCookie("test-token", false);
-		expect(cookie).toContain("HttpOnly");
-		expect(cookie).toContain("SameSite=Lax");
+describe("hasAdminRole 统一到 users 表", () => {
+	it("只有 admin_users 旧行时返回 false", async () => {
+		db.prepare(
+			"INSERT INTO admin_users (username, password_hash) VALUES (?, ?)",
+		).run("admin", "legacy-hash");
+		seedUser("user");
+		await expect(
+			hasAdminRole(makeD1(db) as unknown as D1Database),
+		).resolves.toBe(false);
+	});
+
+	it("存在 users.role='admin' 时返回 true", async () => {
+		seedUser("admin");
+		await expect(
+			hasAdminRole(makeD1(db) as unknown as D1Database),
+		).resolves.toBe(true);
+	});
+});
+
+describe("buildClearAdminSessionCookie", () => {
+	it("用 Max-Age=0 清除历史 admin_session", () => {
+		const cookie = buildClearAdminSessionCookie(false);
+		expect(cookie).toContain(`${ADMIN_SESSION_COOKIE}=;`);
+		expect(cookie).toContain("Max-Age=0");
 		expect(cookie).toContain("Path=/");
-		expect(cookie).toContain("Max-Age=");
+		expect(cookie).toContain("HttpOnly");
 		expect(cookie).not.toContain("Secure");
 	});
 
-	it("should include Secure flag when secure=true", () => {
-		const cookie = buildSessionCookie("test-token", true);
-		expect(cookie).toContain("Secure");
-	});
-});
-
-describe("getAuthenticatedAdminUsername fail-closed", () => {
-	const secret = "test-secret-key-for-hmac";
-	const HASH = "$2b$10$abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLM";
-
-	async function reqWithToken(fp = "") {
-		const token = await createSessionToken(
-			"admin",
-			{ SESSION_SECRET: secret },
-			fp,
-		);
-		return new Request("https://example.com/admin", {
-			headers: { Cookie: `${ADMIN_SESSION_COOKIE}=${token}` },
-		});
-	}
-
-	function envWithDb(db: unknown) {
-		return { SESSION_SECRET: secret, DB: db } as never;
-	}
-
-	it("DB 查询异常 → 拒绝", async () => {
-		const db = {
-			prepare() {
-				throw new Error("D1 down");
-			},
-		};
-		expect(
-			await getAuthenticatedAdminUsername(await reqWithToken(), envWithDb(db)),
-		).toBeNull();
-	});
-
-	it("管理员不存在 → 拒绝", async () => {
-		const db = {
-			prepare: () => ({ bind: () => ({ first: async () => null }) }),
-		};
-		expect(
-			await getAuthenticatedAdminUsername(await reqWithToken(), envWithDb(db)),
-		).toBeNull();
-	});
-
-	it("管理员被禁用 → 拒绝", async () => {
-		const db = {
-			prepare: () => ({
-				bind: () => ({ first: async () => ({ enabled: 0 }) }),
-			}),
-		};
-		expect(
-			await getAuthenticatedAdminUsername(await reqWithToken(), envWithDb(db)),
-		).toBeNull();
-	});
-
-	it("管理员启用 → 通过", async () => {
-		const db = {
-			prepare: () => ({
-				bind: () => ({
-					first: async () => ({ enabled: 1, password_hash: HASH }),
-				}),
-			}),
-		};
-		const fp = await passwordFingerprint(HASH);
-		expect(
-			await getAuthenticatedAdminUsername(
-				await reqWithToken(fp),
-				envWithDb(db),
-			),
-		).toBe("admin");
-	});
-
-	it("密码变更后旧会话（指纹不匹配）→ 拒绝", async () => {
-		const db = {
-			prepare: () => ({
-				bind: () => ({
-					first: async () => ({
-						enabled: 1,
-						password_hash:
-							"$2b$10$NEWHASH_AFTER_CHANGE_000000000000000000000000",
-					}),
-				}),
-			}),
-		};
-		const oldFp = await passwordFingerprint(HASH);
-		expect(
-			await getAuthenticatedAdminUsername(
-				await reqWithToken(oldFp),
-				envWithDb(db),
-			),
-		).toBeNull();
-	});
-
-	it("token 无指纹（旧格式）→ 拒绝", async () => {
-		const db = {
-			prepare: () => ({
-				bind: () => ({
-					first: async () => ({ enabled: 1, password_hash: HASH }),
-				}),
-			}),
-		};
-		expect(
-			await getAuthenticatedAdminUsername(await reqWithToken(), envWithDb(db)),
-		).toBeNull();
-	});
-});
-
-describe("getCookieValue 容错", () => {
-	it("解析正常编码的值", () => {
-		expect(
-			getCookieValue(`${ADMIN_SESSION_COOKIE}=abc123`, ADMIN_SESSION_COOKIE),
-		).toBe("abc123");
-	});
-
-	it("非法百分号序列回退原值而不抛异常", () => {
-		expect(() =>
-			getCookieValue(`${ADMIN_SESSION_COOKIE}=%zz`, ADMIN_SESSION_COOKIE),
-		).not.toThrow();
-		expect(
-			getCookieValue(`${ADMIN_SESSION_COOKIE}=%zz`, ADMIN_SESSION_COOKIE),
-		).toBe("%zz");
-	});
-
-	it("其他 Cookie 异常值不影响目标读取", () => {
-		expect(
-			getCookieValue(
-				`other=%zz; ${ADMIN_SESSION_COOKIE}=tok`,
-				ADMIN_SESSION_COOKIE,
-			),
-		).toBe("tok");
-	});
-});
-
-describe("非 ASCII 用户名会话（中文/emoji）", () => {
-	const env: AdminAuthEnv = { SESSION_SECRET: "test-secret-key-for-hmac" };
-
-	it("中文用户名：签发后可解出同一用户名", async () => {
-		const token = await createSessionToken("张三", env);
-		expect(await getSessionUser(token, env)).toBe("张三");
-	});
-
-	it("emoji 用户名：签发后可解出同一用户名", async () => {
-		const token = await createSessionToken("管理员🎉", env);
-		expect(await getSessionUser(token, env)).toBe("管理员🎉");
-	});
-
-	it("ASCII 用户名 payload 与 UTF-8 base64url 一致（向后兼容）", async () => {
-		vi.useFakeTimers();
-		let token: string;
-		try {
-			const now = new Date("2026-01-01T00:00:00Z");
-			vi.setSystemTime(now);
-			token = await createSessionToken("admin", env);
-			const [payload] = token.split(".");
-			const exp = now.getTime() + 60 * 60 * 4 * 1000;
-			const expected = Buffer.from(
-				JSON.stringify({ u: "admin", exp }),
-				"utf8",
-			).toString("base64url");
-			expect(payload).toBe(expected);
-		} finally {
-			vi.useRealTimers();
-		}
+	it("https 时带 Secure", () => {
+		expect(buildClearAdminSessionCookie(true)).toContain("Secure");
 	});
 });

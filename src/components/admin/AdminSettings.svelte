@@ -16,6 +16,9 @@ import RecordsEditor from "./RecordsEditor.svelte";
 import Switch from "./Switch.svelte";
 
 let data = $state<Record<string, Record<string, unknown>>>({});
+// 上一次加载/保存时的字段快照：对象型字段被编辑器清空后 data 里只剩空串，
+// 旧对象的键只能从快照里拿到（json_patch 删键需要逐键送 null）
+let baseline: Record<string, Record<string, unknown>> = {};
 let loading = $state(true);
 let loadError = $state("");
 let saving = $state(false);
@@ -53,6 +56,7 @@ async function load() {
 			data[g.key] = merged;
 		}
 		data.nav = { ...(defaults.nav ?? {}), ...(all.nav ?? {}) };
+		baseline = cloneData(data);
 		cmtTypeVal = String(data.comment?.type ?? "");
 	} catch {
 		loadError = "设置加载失败，请刷新重试";
@@ -116,13 +120,55 @@ function blocksOf(group: Group) {
 	}).filter((b) => b.fields.length > 0);
 }
 
-const jsonFields = new Set(
-	GROUPS.flatMap((g) =>
-		g.fields
-			.filter((f) => f.type === "json" || f.type === "records")
-			.map((f) => f.name),
-	),
-);
+// 服务端用 json_patch 合并（缺失键 = 保留旧值），所以「清空」不能用删键表达，
+// 必须按字段类型送一个同类型的空值去覆盖：列表送 []（数组整体替换），
+// 数字框清空后是 NaN，无「空数字」可表达，回落该组默认值。
+// json_patch 对「空对象」是逐键递归的无操作（RFC 7386），送 {} 会保留旧对象，
+// 因此对象型字段改为把现有每个键置 null（null = 删键），才能真的落库为空对象。
+// 返回 undefined 表示「空串本身就是有效值」，原样发送即可。
+function emptyObjectPatch(current: unknown): Record<string, null> {
+	let cur = current;
+	if (typeof cur === "string") {
+		try {
+			cur = JSON.parse(cur);
+		} catch {
+			cur = undefined;
+		}
+	}
+	const keys =
+		cur && typeof cur === "object" && !Array.isArray(cur)
+			? Object.keys(cur)
+			: [];
+	// 旧值不是可解析对象时键已不可知，补一个占位键（值 null 会被删除），
+	// 让 json_patch 把非对象旧值替换成空对象而不是原样保留
+	if (keys.length === 0) keys.push("__cleared");
+	return Object.fromEntries(keys.map((k) => [k, null]));
+}
+
+function clearedValue(group: string, field: Field, current: unknown): unknown {
+	if (field.type === "json" || field.type === "records") {
+		return (field.objectFields?.length ?? 0) > 0
+			? emptyObjectPatch(current)
+			: [];
+	}
+	if (field.type === "number") {
+		const def = (
+			defaultsJson as unknown as Record<string, Record<string, unknown>>
+		)[group]?.[field.name];
+		return typeof def === "number" && Number.isFinite(def) ? def : null;
+	}
+	return undefined;
+}
+
+// 设置值全部是 JSON 可序列化数据；用 JSON 克隆避开 $state 代理对象
+function cloneData(
+	src: Record<string, Record<string, unknown>>,
+): Record<string, Record<string, unknown>> {
+	return JSON.parse(JSON.stringify(src)) as Record<
+		string,
+		Record<string, unknown>
+	>;
+}
 
 async function save() {
 	saving = true;
@@ -132,12 +178,21 @@ async function save() {
 
 		for (const g of GROUPS) {
 			const payload = { ...(data[g.key] ?? {}) };
-			for (const k of Object.keys(payload)) {
-				const v = payload[k];
-				if (jsonFields.has(k)) {
-					if (v === "" || v == null) delete payload[k];
-				} else if (v == null) {
-					delete payload[k];
+			for (const f of g.fields) {
+				if (!(f.name in payload)) continue;
+				const v = payload[f.name];
+				// 清空（空串 / NaN）必须真的落到存储上，不能按缺失键丢弃——
+				// 那样旧值会原样留在库里，用户却以为已清空
+				const cleared =
+					v === "" ||
+					v == null ||
+					(typeof v === "number" && !Number.isFinite(v));
+				if (cleared) {
+					// 对象型字段被编辑器清空后 data 里只剩空串，旧键只在上一次加载/保存的快照里，
+					// 必须用它生成 null 补丁，否则 json_patch 会保留库里的旧键
+					const source = v === "" ? (baseline[g.key]?.[f.name] ?? v) : v;
+					const next = clearedValue(g.key, f, source);
+					if (next !== undefined) payload[f.name] = next;
 				}
 			}
 			out[g.key] = payload;
@@ -155,6 +210,8 @@ async function save() {
 			return false;
 		}
 		message = `已保存 ✓ ${new Date().toLocaleTimeString()}`;
+		// 以刚发出的 patch 为新快照（含对象补丁的旧键），下次清空才能继续逐键删除
+		baseline = cloneData(out);
 		clearDraft("站点设置");
 		invalidate("/api/settings/");
 
@@ -288,7 +345,7 @@ onMountAsync(async () => {
 			<span class="settings-count">{activeCat} · {groups.length} 个分组</span>
 		</div>
 		<p class="settings-note">
-			顶部切换分类，下方按组铺开该分类的全部字段；修改后点右上角「保存全部」统一生效。
+			顶部切换分类，下方按组铺开该分类的全部字段；修改后点右上角「保存全部」统一生效。清空文本框会存为空字符串，清空列表/结构会存为空列表/空对象，数字项留空则回到该组默认值；开关只切换真假、下拉只选值，不存在「清空」。保存后不会保留旧值。
 		</p>
 		<div class="catbar">
 			{#each CATEGORIES as c, i (c)}

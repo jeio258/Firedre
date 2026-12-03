@@ -47,6 +47,7 @@ import {
 	safeJsonLd,
 	toAbsoluteUrl,
 } from "@/utils/schema-utils";
+import { APPLY_THEME_INLINE_SCRIPT } from "@/utils/setting-utils/theme";
 
 import "@/styles/main.css";
 import "@/styles/variables.styl";
@@ -353,6 +354,7 @@ const seoAuthorName =
     {allPostMeta.length > 0 && (
       <script is:inline set:html={`window.__allPostMetaCache = ${serializeInlineJson(allPostMeta)};`} />
     )}
+    <script is:inline set:html={APPLY_THEME_INLINE_SCRIPT} />
     <script
       is:inline
       define:vars={{
@@ -394,11 +396,6 @@ const seoAuthorName =
         }, true);
       })();
 
-      // 主题初始化 - 与setting-utils.ts保持一致
-      const LIGHT_MODE = "light";
-      const DARK_MODE = "dark";
-      const SYSTEM_MODE = "system";
-
       // 设置实时感知（L2）：SSR 版本号落地为 data 属性，供 settings-live 模块比对
       document.documentElement.setAttribute("data-settings-version", String(settingsVersion));
 
@@ -423,39 +420,10 @@ const seoAuthorName =
       // 安全读取：localStorage 在隐私模式/禁用存储下抛 SecurityError，未捕获会中断整个初始化脚本
       window.safeGet = function (key) { try { return localStorage.getItem(key); } catch { return null; } };
 
-      // 获取存储的主题，如果没有则使用默认值
+      // 主题初始化 - 唯一写入点为 setting-utils/theme.ts，构建期注入到此 inline 脚本
       const theme = safeGet("theme") || defaultMode;
-
-      function getSystemTheme() {
-        return window.matchMedia("(prefers-color-scheme: dark)").matches
-          ? DARK_MODE
-          : LIGHT_MODE;
-      }
-
-      // 解析主题（如果是system模式，则获取系统主题）
-      function resolveTheme(themeValue) {
-        if (themeValue === SYSTEM_MODE) {
-          return getSystemTheme();
-        }
-        return themeValue;
-      }
-
-      const resolvedTheme = resolveTheme(theme);
-      const isDark = resolvedTheme === DARK_MODE;
-
-      if (isDark) {
-        document.documentElement.classList.add("dark");
-      } else {
-        document.documentElement.classList.remove("dark");
-      }
-
-      document.documentElement.setAttribute(
-        "data-theme",
-        isDark ? darkTheme : lightTheme
-      );
-
       const hue = safeGet("hue") || configHue;
-      document.documentElement.style.setProperty("--hue", hue);
+      window.__firedreApplyTheme(theme, { hue, darkTheme, lightTheme });
 
       // 设置卡片透明度（全屏透明模式下使用），优先使用用户自定义值
       const storedCardOpacity = safeGet("overlayCardOpacity");
@@ -607,14 +575,17 @@ const seoAuthorName =
       // src/pages，此处补齐优先级）。内联脚本紧跟 <slot />，在首次布局/懒加载
       // 判定前执行；只改加载时机与优先级，渲染结果不变。swup 软导航经
       // astro:page-load 重跑，幂等。
-      (function promotePostCover() {
-        var img = document.querySelector('#post-cover img[data-cover-img]');
-        if (img) {
-          img.removeAttribute('loading');
-          img.setAttribute('fetchpriority', 'high');
+      (function () {
+        function promotePostCover() {
+          var img = document.querySelector('#post-cover img[data-cover-img]');
+          if (img) {
+            img.removeAttribute('loading');
+            img.setAttribute('fetchpriority', 'high');
+          }
         }
+        promotePostCover();
+        document.addEventListener('astro:page-load', promotePostCover);
       })();
-      document.addEventListener('astro:page-load', promotePostCover);
     </script>
     <FancyboxManager />
 

@@ -228,15 +228,12 @@ describe("GET /api/comments/admin/overview/ 路由", () => {
 		expect((body.items as unknown[]).length).toBe(1);
 	});
 
-	it("原 /admin/ 接口保留：仍只返回列表，不带 counts", async () => {
+	it("旧 /admin/ 列表分支已删除：只保留 overview", async () => {
 		const mod = await import("../src/pages/api/comments/[...path].ts");
 		const res = await mod.GET(
 			call("admin", "status=pending&page=1&pageSize=20"),
 		);
-		expect(res.status).toBe(200);
-		const body = (await res.json()) as Record<string, unknown>;
-		expect(body.counts).toBeUndefined();
-		expect(body.total).toBe(2);
+		expect(res.status).toBe(404);
 	});
 
 	it("非法状态 → 400（UserError 语义不变）", async () => {

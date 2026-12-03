@@ -10,18 +10,32 @@ let lastPreviewPort = null;
 
 const results = [];
 
-// 无头浏览器：使用 Playwright 自带 Chromium（WSL 本地）。2026-10-06 起弃用 Windows 侧 Chrome。
-// headless shell 未安装时回退到完整 Chromium（本机已有 chromium-1243）。
-async function launchChromium(chromium) {
+// 浏览器路径唯一来源：CHROME_PATH 优先，其次 Playwright 自带 Chromium，最后系统 Chrome。
+// 不再扫描 ms-playwright 缓存目录（该目录已废弃，浏览器统一用系统 Chrome）。
+export async function resolveChromiumExecutable() {
+	const fromEnv = process.env.CHROME_PATH;
+	if (fromEnv && existsSync(fromEnv)) return fromEnv;
 	try {
-		return await chromium.launch();
-	} catch (e) {
-		if (!/Executable doesn't exist/i.test(e?.message ?? "")) throw e;
-		const fallback =
-			"/home/lyxy/.cache/ms-playwright/chromium-1243/chrome-linux64/chrome";
-		if (!existsSync(fallback)) throw e;
-		return chromium.launch({ executablePath: fallback });
+		const { chromium } = await import("playwright");
+		const executablePath = chromium.executablePath();
+		if (executablePath && existsSync(executablePath)) return executablePath;
+	} catch {}
+	for (const p of [
+		"/usr/bin/google-chrome",
+		"/usr/bin/google-chrome-stable",
+		"/usr/bin/chromium",
+	]) {
+		if (existsSync(p)) return p;
 	}
+	return null;
+}
+
+async function launchChromium(chromium) {
+	const executablePath = await resolveChromiumExecutable();
+	return chromium.launch({
+		...(executablePath ? { executablePath } : { channel: "chrome" }),
+		args: ["--no-sandbox"],
+	});
 }
 
 export function check(name, ok, detail = "") {

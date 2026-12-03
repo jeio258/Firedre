@@ -1,6 +1,5 @@
 // 原生评论 API（catch-all 按第一段分发）
 //   GET  /api/comments/?target=&page=&pageSize=      前台列表
-//   GET  /api/comments/admin/?status=&page=&pageSize= 后台列表（管理员）
 //   GET  /api/comments/admin/overview/?status=&page=&pageSize=
 //        后台计数+列表聚合（管理员，一次 D1 往返）
 //   POST /api/comments/                              提交（登录直发 / 匿名待审）
@@ -12,7 +11,6 @@ import {
 	COMMENT_PAGE_SIZE,
 	getAdminCommentsOverview,
 	listComments,
-	listCommentsForAdmin,
 	type ModerateAction,
 	moderateComment,
 	submitComment,
@@ -53,22 +51,14 @@ export const GET: APIRoute = async ({ params, request, url }) => {
 	try {
 		if (action === "admin") {
 			if (!(await verifyAdminRequest(request, cfEnv))) return unauthorized();
+			if (segments[1] !== "overview") return notFound();
 
-			if (segments[1] === "overview") {
-				const overview = await getAdminCommentsOverview(cfEnv.DB, {
-					status: url.searchParams.get("status") || "pending",
-					page: Number(url.searchParams.get("page") || 1),
-					pageSize: Number(url.searchParams.get("pageSize") || 20),
-				});
-				return json(overview, 200, "private");
-			}
-
-			const result = await listCommentsForAdmin(cfEnv.DB, {
+			const overview = await getAdminCommentsOverview(cfEnv.DB, {
 				status: url.searchParams.get("status") || "pending",
 				page: Number(url.searchParams.get("page") || 1),
 				pageSize: Number(url.searchParams.get("pageSize") || 20),
 			});
-			return json(result, 200, "private");
+			return json(overview, 200, "private");
 		}
 
 		if (action) return notFound();

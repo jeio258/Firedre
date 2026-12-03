@@ -1,9 +1,11 @@
-import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
-import { type Browser, chromium, type Page } from "playwright";
+import type { Browser, Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { launchBrowser } from "../scripts/qa/lib.mjs";
+import {
+	launchBrowser,
+	resolveChromiumExecutable,
+} from "../scripts/qa/lib.mjs";
 
 // sanitizeDynamicHtml 依赖真实 DOM（NamedNodeMap 语义），故打包生产源码后注入真实浏览器执行
 const SOURCE = fileURLToPath(
@@ -14,22 +16,9 @@ type SanitizerGlobal = {
 	__SANITIZE__?: { sanitizeDynamicHtml(input: string): string };
 };
 
-// 无 Playwright 浏览器（新机器/CI）时跳过而不是报错：这是环境缺失，不是代码缺陷
-// launch() 无头模式实际用的是 headless shell，只检测 chromium 主程序会误判
-const hasBrowser = (() => {
-	try {
-		const chrome = chromium.executablePath();
-		const shell = chrome
-			.replace(/chromium-(\d+)/, "chromium_headless_shell-$1")
-			.replace(
-				"chrome-linux64/chrome",
-				"chrome-headless-shell-linux64/chrome-headless-shell",
-			);
-		return existsSync(chrome) && existsSync(shell);
-	} catch {
-		return false;
-	}
-})();
+// 无可用浏览器（新机器/CI）时跳过而不是报错：环境缺失，不是代码缺陷。
+// 判定与启动共用 lib.mjs 的同一解析器，避免“检测路径”和“启动路径”不一致。
+const hasBrowser = Boolean(await resolveChromiumExecutable());
 
 let browser: Browser | undefined;
 let page: Page | undefined;

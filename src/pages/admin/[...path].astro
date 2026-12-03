@@ -27,12 +27,14 @@ const bootJson = safeJsonLd({
 <html lang="zh-CN">
 <head>
 	<meta charset="utf-8" />
+	<!-- 后台唯一壳：/admin/ 与 /admin/xxx 都由本文件渲染，reset 只保留这一份，避免两条入口字体/盒模型分叉 -->
 	<AdminHead />
 	<meta name="viewport" content="width=device-width, initial-scale=1" />
 	<title>Firedre 后台</title>
 
 	<style>
-		body{margin:0;font-family:system-ui,sans-serif;background:var(--page-bg);color:var(--deep-text)}
+		html,body{margin:0;padding:0;background:var(--page-bg);font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;color:var(--deep-text);-webkit-text-size-adjust:100%}
+		*{box-sizing:border-box}
 	</style>
 </head>
 <body>

@@ -107,35 +107,6 @@ function goToPage(page: number) {
     -webkit-overflow-scrolling: touch;
   }
 
-  .mobile-pagination {
-    display: flex;
-    padding: 0 1rem;
-  }
-
-  .desktop-pagination {
-    display: none;
-  }
-
-  @media (min-width: 1024px) {
-    .mobile-pagination {
-      display: none;
-    }
-    .desktop-pagination {
-      display: flex;
-    }
-  }
-
-  @media (max-width: 640px) {
-    .mobile-pagination {
-      padding: 0 0.5rem;
-    }
-  }
-
-  @media (max-width: 480px) {
-    .mobile-pagination {
-      padding: 0 0.25rem;
-    }
-  }
 
   .responsive-pagination button {
     transition: all 0.2s ease-in-out;

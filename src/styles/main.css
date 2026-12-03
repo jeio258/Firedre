@@ -313,9 +313,6 @@ html {
     h1, h2, h3, h4, h5, h6, p, a, span, li, ul, ol, blockquote, code, pre, table, th, td, strong {
         @apply transition-colors duration-150;
     }
-    .card-shadow {
-        @apply drop-shadow-[0_2px_4px_rgba(0,0,0,0.005)]
-    }
     .link {
         @apply transition-colors duration-150 rounded-md p-1 -m-1 expand-animation;
     }
@@ -368,23 +365,6 @@ html {
     .btn-regular {
         @apply transition-colors duration-150 flex items-center justify-center bg-(--btn-regular-bg) hover:bg-(--btn-regular-bg-hover) active:bg-(--btn-regular-bg-active)
         text-(--btn-content) dark:text-white/75
-    }
-
-    .link-underline {
-        @apply transition-colors duration-150 underline decoration-2 decoration-dashed decoration-(--link-underline)
-        hover:decoration-(--link-hover) active:decoration-(--link-active) underline-offset-[0.25rem]
-    }
-
-    .toc-hide,
-    .toc-not-ready {
-        @apply opacity-0 pointer-events-none
-    }
-
-    .hide-scrollbar {
-        scrollbar-width: none;
-    }
-    .hide-scrollbar::-webkit-scrollbar {
-        display: none;
     }
 
     .text-90 {
@@ -451,10 +431,6 @@ html {
         @apply max-h-96;
     }
 
-    .mobile-dropdown[data-expanded="true"] .mobile-dropdown-arrow {
-        @apply rotate-180;
-    }
-
     @media (max-width: 767.98px) {
         .dropdown-container {
             @apply hidden;
@@ -468,19 +444,6 @@ html {
     .meta-icon {
         @apply w-8 h-8 transition-colors duration-150 rounded-md flex items-center justify-center bg-(--btn-regular-bg)
         text-(--btn-content) mr-2
-    }
-    .with-divider {
-        @apply before:content-['/'] before:ml-1.5 before:mr-1.5 before:text-(--meta-divider) before:text-sm
-        before:font-medium before:first-of-type:hidden before:transition-colors before:duration-150
-    }
-
-    .btn-regular-dark {
-        @apply flex items-center justify-center
-        bg-[oklch(0.45_0.01_var(--hue))] hover:bg-[oklch(0.50_0.01_var(--hue))] active:bg-[oklch(0.55_0.01_var(--hue))]
-        dark:bg-[oklch(0.30_0.02_var(--hue))] dark:hover:bg-[oklch(0.35_0.03_var(--hue))] dark:active:bg-[oklch(0.40_0.03_var(--hue))]
-    }
-    .btn-regular-dark.success {
-        @apply bg-[oklch(0.75_0.14_var(--hue))] dark:bg-[oklch(0.75_0.14_var(--hue))]
     }
 }
 
@@ -523,30 +486,6 @@ html {
 
 :root:not(.dark) .custom-md spoiler {
   --_spoiler-mask: color-mix(in oklch, var(--primary) 55%, white 45%);
-}
-
-.post-list-layout-switch {
-  @apply flex items-center gap-2 mb-6 p-3 bg-(--card-bg) rounded-lg border border-(--line-divider);
-}
-
-.post-list-layout-switch span {
-  @apply text-sm text-(--text-secondary);
-}
-
-.post-list-layout-switch .layout-buttons {
-  @apply flex gap-1;
-}
-
-.post-list-layout-switch button {
-  @apply px-3 py-1.5 text-sm rounded-md transition-colors;
-}
-
-.post-list-layout-switch button.active {
-  @apply bg-(--primary) text-white;
-}
-
-.post-list-layout-switch button:not(.active) {
-  @apply bg-(--bg-secondary) text-(--text-secondary) hover:bg-(--bg-hover);
 }
 
 .post-list-container.grid-mode .post-card-item {
@@ -592,18 +531,34 @@ html {
   @apply text-xs;
 }
 
-.device-mobile .pagination-info {
-  @apply text-xs;
+/* 分页响应式显隐：Astro 与 Svelte 各自作用域无法共享 scoped <style>，规则收敛到全局层。
+   unlayered 声明优先于 Tailwind utilities 层，可覆盖元素上的 flex 工具类。 */
+.mobile-pagination {
+  display: flex;
+  padding: 0 1rem;
 }
 
-.device-tablet .pagination-info {
-  @apply text-sm;
+.desktop-pagination {
+  display: none;
 }
 
-.device-desktop .pagination-info {
-  @apply text-base;
+@media (min-width: 1024px) {
+  .mobile-pagination {
+    display: none;
+  }
+  .desktop-pagination {
+    display: flex;
+  }
 }
 
-.pagination-info {
-  @apply text-sm text-(--text-secondary) text-center mb-2;
+@media (max-width: 640px) {
+  .mobile-pagination {
+    padding: 0 0.5rem;
+  }
+}
+
+@media (max-width: 480px) {
+  .mobile-pagination {
+    padding: 0 0.25rem;
+  }
 }

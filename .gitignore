@@ -73,3 +73,6 @@ AI_CONTEXT.md
 # Lighthouse/Chrome 运行时垃圾（含 WSL 路径形态的文件名）：禁止入库
 *lighthouse.*
 *wsl.localhost*
+
+# Windows 拷贝残留的 NTFS 备选数据流
+*Zone.Identifier

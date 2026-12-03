@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const h = vi.hoisted(() => ({ verifyThrows: false }));
+const h = vi.hoisted(() => ({ verifyThrows: false, verified: true }));
 
 vi.mock("../src/lib/api", () => ({
 	cfEnv: {},
@@ -14,34 +14,44 @@ vi.mock("../src/lib/api", () => ({
 vi.mock("@server/auth/adminSession", () => ({
 	verifyAdminRequest: async () => {
 		if (h.verifyThrows) throw new Error("SESSION_SECRET 未配置");
-		return true;
+		return h.verified;
 	},
-	getAuthenticatedAdminUsername: async () => "admin",
 }));
 
-async function callMe() {
+vi.mock("@server/admin/stats", () => ({
+	collectAdminStats: async () => ({ ok: true }),
+}));
+
+async function callStats() {
 	const mod = await import("../src/pages/api/admin/[...path].ts");
 	return mod.GET({
-		params: { path: "me" },
-		request: new Request("https://x/api/admin/me"),
+		params: { path: "stats" },
+		request: new Request("https://x/api/admin/stats/"),
 	} as never);
 }
 
 afterEach(() => {
 	h.verifyThrows = false;
+	h.verified = true;
 });
 
-describe("admin API GET /me 错误语义（P7）", () => {
+describe("admin API GET /stats 错误语义（P7）", () => {
 	it("鉴权依赖抛错 → 500（不再伪装成 401）", async () => {
 		h.verifyThrows = true;
-		const res = await callMe();
+		const res = await callStats();
 		expect(res.status).toBe(500);
 	});
 
-	it("正常鉴权 → 200 且返回用户名", async () => {
-		h.verifyThrows = false;
-		const res = await callMe();
+	it("未认证 → 401", async () => {
+		h.verified = false;
+		const res = await callStats();
+		expect(res.status).toBe(401);
+		expect(await res.json()).toMatchObject({ authenticated: false });
+	});
+
+	it("正常鉴权 → 200 且返回聚合数据", async () => {
+		const res = await callStats();
 		expect(res.status).toBe(200);
-		expect(await res.json()).toMatchObject({ authenticated: true });
+		expect(await res.json()).toMatchObject({ ok: true });
 	});
 });

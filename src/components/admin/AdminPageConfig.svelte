@@ -1,6 +1,7 @@
 <script lang="ts">
 import { onMount } from "svelte";
 import { apiJson } from "@/lib/adminApi";
+import { invalidate } from "@/lib/adminViewCache";
 import Switch from "./Switch.svelte";
 
 interface Props {
@@ -27,6 +28,7 @@ let descVal = $state("");
 let loading = $state(true);
 let saving = $state(false);
 let loadError = $state("");
+let saveMsg = $state("");
 
 async function load() {
 	loading = true;
@@ -45,20 +47,44 @@ async function load() {
 	loading = false;
 }
 
+async function putGroup(data: Record<string, unknown>) {
+	await apiJson("/api/settings/", {
+		method: "PUT",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify({ groups: { [group]: data } }),
+	});
+	// 后台视图缓存以 /api/settings/ 为前缀，写入后必须失效，否则切回仍看到旧值
+	invalidate("/api/settings/");
+}
+
 async function toggle() {
 	if (loadError) return;
 	enabled = !enabled;
 	saving = true;
 	try {
-		await apiJson("/api/settings/", {
-			method: "PUT",
-			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ groups: { [group]: { [enableKey]: enabled } } }),
-		});
+		await putGroup({ [enableKey]: enabled });
 	} catch {
 		enabled = !enabled;
 	}
 	saving = false;
+}
+
+async function savePageInfo() {
+	if (loadError) return;
+	saving = true;
+	saveMsg = "";
+	try {
+		// 空字段不提交，避免把未启用的字段写成空串覆盖同组其它来源的值
+		const data: Record<string, unknown> = { [enableKey]: enabled };
+		if (titleField) data[titleField] = titleVal;
+		if (descField) data[descField] = descVal;
+		await putGroup(data);
+		saveMsg = "已保存 ✓";
+	} catch (err) {
+		saveMsg = err instanceof Error ? err.message : "网络错误";
+	} finally {
+		saving = false;
+	}
 }
 
 onMount(load);
@@ -79,18 +105,32 @@ onMount(load);
 			<span>{enableLabel}</span>
 			<Switch on={enabled} label={enableLabel} toggle={toggle} disabled={saving || loadError !== ""} />
 		</label>
-		{#if titleField}
+		{#if titleField || descField}
 			<div class="ui-grid">
-				<label class="ui-field">
-					<span class="ui-label">页面标题</span>
-					<input class="ui-input" type="text" aria-label="页面标题" bind:value={titleVal} />
-				</label>
+				{#if titleField}
+					<label class="ui-field">
+						<span class="ui-label">页面标题</span>
+						<input class="ui-input" type="text" aria-label="页面标题" bind:value={titleVal} />
+					</label>
+				{/if}
 				{#if descField}
 					<label class="ui-field field-wide">
 						<span class="ui-label">页面描述</span>
 						<textarea class="ui-input" rows="3" aria-label="页面描述" bind:value={descVal}></textarea>
 					</label>
 				{/if}
+			</div>
+			<div class="ui-acts">
+				{#if saveMsg}
+					<span class="ui-sub">{saveMsg}</span>
+				{/if}
+				<button
+					class="ui-btn"
+					onclick={savePageInfo}
+					disabled={saving || loading || loadError !== ""}
+				>
+					{saving ? "保存中…" : "保存页面信息"}
+				</button>
 			</div>
 		{/if}
 	</div>

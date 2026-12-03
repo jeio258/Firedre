@@ -124,10 +124,20 @@ async function pruneExpiredWindows(
 
 export const MEMORY_STORE_MAX = 5000;
 
-const memoryStore = new Map<
-	string,
-	{ windowStart: number; resetAt: number; count: number }
->();
+interface MemoryRow {
+	windowStart: number;
+	resetAt: number;
+	count: number;
+}
+
+// 存于 globalThis：dev 下模块可能按请求重新求值，模块级 Map 会随之清空而让限流失效。
+const MEMORY_STORE_SLOT = "__FIREDRE_RATE_LIMIT_STORE__";
+type GlobalWithStore = Record<string, Map<string, MemoryRow>>;
+const globalStore = globalThis as unknown as GlobalWithStore;
+if (!globalStore[MEMORY_STORE_SLOT]) {
+	globalStore[MEMORY_STORE_SLOT] = new Map<string, MemoryRow>();
+}
+const memoryStore = globalStore[MEMORY_STORE_SLOT];
 
 export function checkMemoryRateLimit(
 	key: string,

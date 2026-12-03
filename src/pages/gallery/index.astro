@@ -9,6 +9,7 @@ import I18nKey from "@/i18n/i18nKey";
 import { i18n } from "@/i18n/translation";
 import MainGridLayout from "@/layouts/MainGridLayout.astro";
 import { cfEnv } from "@/lib/api";
+import { MATCHES_TEXT_INLINE_SCRIPT } from "@/utils/list-filter";
 
 // 运行时站点配置（后台可编辑；静态 config 为兜底）
 
@@ -126,6 +127,8 @@ const allTags = [...new Set(albums.flatMap((a) => a.tags || []))].sort();
     </div>
   </div>
 
+  <script slot="head" is:inline set:html={MATCHES_TEXT_INLINE_SCRIPT} />
+
   <script slot="head" is:inline>
     if (!customElements.get("gallery-filter")) {
       class GalleryFilter extends HTMLElement {
@@ -171,7 +174,7 @@ const allTags = [...new Set(albums.flatMap((a) => a.tags || []))].sort();
           if (!container) return;
 
           const input = this.querySelector("[data-search]");
-          const query = (input?.value || "").toLowerCase().trim();
+          const query = input?.value || "";
           const cards = container.querySelectorAll(".album-card");
 
           let hasVisible = false;
@@ -179,19 +182,17 @@ const allTags = [...new Set(albums.flatMap((a) => a.tags || []))].sort();
           cards.forEach((card) => {
             const cardEl = card;
             const tags = (cardEl.dataset.tags || "").split(",");
-            const name = (cardEl.querySelector("h3")?.textContent || "").toLowerCase();
-            const desc = (cardEl.querySelector("p")?.textContent || "").toLowerCase();
-            const location = (cardEl.querySelector(".inline-flex")?.textContent || "").toLowerCase();
+            const name = cardEl.querySelector("h3")?.textContent || "";
+            const desc = cardEl.querySelector("p")?.textContent || "";
+            const location = cardEl.querySelector(".inline-flex")?.textContent || "";
 
             const tagMatch =
               this.selectedTag === "all" ||
               (this.selectedTag && tags.includes(this.selectedTag));
-            const searchMatch =
-              !query ||
-              name.includes(query) ||
-              desc.includes(query) ||
-              location.includes(query) ||
-              tags.some((t) => t.toLowerCase().includes(query));
+            const searchMatch = window.__firedreMatchesText(
+              [name, desc, location, ...tags],
+              query,
+            );
 
             if (tagMatch && searchMatch) {
               cardEl.style.display = "";

@@ -2,6 +2,7 @@
 import { onMount } from "svelte";
 import { apiJson } from "@/lib/adminApi";
 import { registerSaveAll } from "@/lib/adminSave";
+import { invalidate } from "@/lib/adminViewCache";
 import Switch from "./Switch.svelte";
 
 let { slug = "" } = $props();
@@ -9,12 +10,17 @@ let { slug = "" } = $props();
 let isNew = $derived(slug === "");
 
 let loaded = $state(false);
+let loadError = $state("");
 let saving = $state(false);
 let message = $state("");
 
 let newSlug = $state("");
 
 let hadEncrypted = $state(false);
+// 以加载到的原始 frontmatter 为底合并保存，避免冲掉表单外的字段
+let originalFm: Record<string, unknown> | null = null;
+// 相册正文随 frontmatter 一起回写，编辑时需原样带上
+let originalContent = "";
 
 let formTitle = $state("");
 let formDate = $state("");
@@ -141,6 +147,7 @@ async function saveImgbed() {
 				},
 			}),
 		});
+		invalidate("/api/settings/");
 		imgbedEnabled = true;
 		imgbedMsg = "已保存并启用图床 API";
 	} catch (err) {
@@ -162,6 +169,7 @@ async function disableImgbed() {
 				data: { imgbedEnabled: false },
 			}),
 		});
+		invalidate("/api/settings/");
 		imgbedEnabled = false;
 		imgbedMsg = "已禁用图床 API";
 	} catch (err) {
@@ -260,8 +268,12 @@ function uploadOne(item: UploadItem): Promise<{ url: string; type?: string }> {
 			} else {
 				let msg = `上传失败（HTTP ${xhr.status}）`;
 				try {
-					const data = JSON.parse(xhr.responseText) as { error?: string };
-					if (data?.error) msg = data.error;
+					const data = JSON.parse(xhr.responseText) as {
+						message?: string;
+						error?: string;
+					};
+					if (data?.message) msg = data.message;
+					else if (data?.error) msg = data.error;
 				} catch {
 					// 非 JSON 响应体，保留 HTTP 状态提示
 				}
@@ -295,6 +307,13 @@ async function runUploadQueue() {
 	}
 }
 
+type ImgbedPhoto = {
+	url: string;
+	type?: string;
+	poster?: string;
+	date?: string;
+};
+
 async function fetchFromImgbed() {
 	imgbedFetching = true;
 	imgbedMsg = "";
@@ -305,12 +324,25 @@ async function fetchFromImgbed() {
 		return;
 	}
 	try {
-		const data = await apiJson<{ count?: number }>(
+		const data = await apiJson<{ count?: number; photos?: ImgbedPhoto[] }>(
 			`/api/gallery/${encodeURIComponent(targetSlug)}/imgbed/photos/`,
 			{ method: "POST" },
 		);
-		imgbedMsg = `已从图床获取 ${data.count} 张图片`;
-		await load();
+		// 后端已把照片写进相册；新建态 slug 仍为空时 load() 会跳过详情，
+		// 因此这里直接用返回体回填，避免紧接着的保存把照片清空。
+		let list: ImgbedPhoto[] | null = Array.isArray(data.photos)
+			? data.photos
+			: null;
+		if (!list) {
+			const detail = await apiJson<{
+				frontmatter?: Record<string, unknown>;
+			}>(`/api/gallery/${encodeURIComponent(targetSlug)}/`);
+			const rawPhotos = detail?.frontmatter?.photos;
+			list = Array.isArray(rawPhotos) ? (rawPhotos as ImgbedPhoto[]) : [];
+		}
+		photos = list.filter((p) => p?.url);
+		photosText = photosToText(photos);
+		imgbedMsg = `已从图床获取 ${data.count ?? photos.length} 张图片`;
 	} catch (err) {
 		imgbedMsg = err instanceof Error ? err.message : "网络错误";
 	} finally {
@@ -319,6 +351,8 @@ async function fetchFromImgbed() {
 }
 
 async function loadPasswordState() {
+	// 新建态没有 slug，空段会被路由过滤，请求会落到错误的位置
+	if (isNew || !slug) return;
 	try {
 		const data = await apiJson<{ hasPassword?: boolean }>(
 			`/api/gallery/${encodeURIComponent(slug)}/password/`,
@@ -330,6 +364,7 @@ async function loadPasswordState() {
 }
 
 async function savePassword() {
+	if (isNew || !slug) return;
 	passwordSaving = true;
 	passwordMsg = "";
 	try {
@@ -342,6 +377,8 @@ async function savePassword() {
 			},
 		);
 		hasPassword = !!data.hasPassword;
+		// 后端在明文口令为空时会同时清掉 encrypted 标记，前端状态需跟上
+		if (!hasPassword) hadEncrypted = false;
 		passwordInput = "";
 		passwordMsg = hasPassword ? "已设置相册密码" : "已清除相册密码";
 	} catch (err) {
@@ -352,6 +389,7 @@ async function savePassword() {
 }
 
 async function clearPassword() {
+	if (isNew || !slug) return;
 	passwordSaving = true;
 	passwordMsg = "";
 	try {
@@ -359,6 +397,7 @@ async function clearPassword() {
 			method: "DELETE",
 		});
 		hasPassword = false;
+		hadEncrypted = false;
 		passwordInput = "";
 		passwordMsg = "已清除相册密码";
 	} catch (err) {
@@ -368,13 +407,26 @@ async function clearPassword() {
 	}
 }
 
+function extractContent(source: string | undefined) {
+	if (!source) return "";
+	const match = source.match(/^---\r?\n[\s\S]*?\r?\n---\r?\n?([\s\S]*)$/);
+	return match ? match[1] : "";
+}
+
 async function load() {
+	loadError = "";
 	if (!isNew) {
 		try {
-			const data = await apiJson<{ frontmatter?: Record<string, unknown> }>(
-				`/api/gallery/${encodeURIComponent(slug)}/`,
-			);
+			const data = await apiJson<{
+				frontmatter?: Record<string, unknown>;
+				source?: string;
+			}>(`/api/gallery/${encodeURIComponent(slug)}/`);
 			const fm = data?.frontmatter || {};
+			// 口令由密码接口单独管理，回传会触发后端重复写入
+			const baseFm = { ...fm };
+			delete baseFm.password;
+			originalFm = baseFm;
+			originalContent = extractContent(data?.source);
 			formTitle = String(fm.title || "");
 			formDate = String(fm.date || "");
 			formLocation = String(fm.location || "");
@@ -394,7 +446,8 @@ async function load() {
 				: [];
 			photosText = photosToText(photos);
 		} catch (err) {
-			message = err instanceof TypeError ? "网络错误" : "加载失败";
+			loadError = err instanceof TypeError ? "网络错误" : "加载失败";
+			message = loadError;
 		}
 	}
 	loaded = true;
@@ -403,27 +456,37 @@ async function load() {
 }
 
 function buildFrontmatter() {
-	const fm: Record<string, unknown> = {
-		layout: "gallery-album",
-		source: "local",
-	};
+	// 以加载到的 frontmatter 为底合并，避免冲掉表单外的字段（source/webdav/comment 等）
+	const fm: Record<string, unknown> = { ...(originalFm ?? {}) };
+	// source 只在新建时标记；编辑已有相册时保留原值（图床/WebDAV 来源不被改写）
+	if (isNew) fm.source = "local";
 	if (formTitle.trim()) fm.title = formTitle.trim();
+	else delete fm.title;
 	if (formDate.trim()) fm.date = formDate.trim();
+	else delete fm.date;
 	if (formLocation.trim()) fm.location = formLocation.trim();
+	else delete fm.location;
 	if (formCover.trim()) fm.cover = formCover.trim();
+	else delete fm.cover;
 	if (formDesc.trim()) fm.desc = formDesc.trim();
-	if (hadEncrypted) fm.encrypted = true;
+	else delete fm.desc;
 	const tags = formTags
 		.split(/[,，]/)
 		.map((t) => t.trim())
 		.filter(Boolean);
 	if (tags.length) fm.tags = tags;
-	const parsedPhotos = parsePhotosText(photosText);
-	if (parsedPhotos.length) fm.photos = parsedPhotos;
+	else delete fm.tags;
+	fm.photos = parsePhotosText(photosText);
+	if (hasPassword || hadEncrypted) fm.encrypted = true;
+	else delete fm.encrypted;
 	return fm;
 }
 
 async function save() {
+	if (!loaded || loadError) {
+		message = "相册加载失败，请重试后再保存";
+		return false;
+	}
 	saving = true;
 	message = "";
 	let targetSlug = slug;
@@ -437,15 +500,20 @@ async function save() {
 	}
 	const fm = buildFrontmatter();
 	try {
+		const payload: { frontmatter: Record<string, unknown>; content?: string } =
+			{ frontmatter: fm };
+		// 新建时后端默认空正文；编辑时只回写加载到的原始正文
+		if (!isNew && originalContent) payload.content = originalContent;
 		await apiJson(`/api/gallery/${encodeURIComponent(targetSlug)}/`, {
 			method: "PUT",
 			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ frontmatter: fm, content: "" }),
+			body: JSON.stringify(payload),
 		});
 		if (isNew) {
 			window.location.href = `/admin/gallery/${encodeURIComponent(targetSlug)}/`;
 			return true;
 		}
+		originalFm = fm;
 		message = "已保存";
 		return true;
 	} catch (err) {
@@ -638,6 +706,7 @@ onMount(() => {
 						{/if}
 					</div>
 				</section>
+		{#if !isNew}
 		<section class="ui-card">
 					<div class="ui-card-h">访问密码</div>
 					<div class="ui-card-b">
@@ -658,6 +727,7 @@ onMount(() => {
 						{/if}
 					</div>
 				</section>
+		{/if}
 	{:else}
 		<div class="ui-card"><div class="ui-empty">{message || "加载中…"}</div></div>
 	{/if}

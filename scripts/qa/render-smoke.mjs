@@ -72,7 +72,7 @@ try {
 	// ===== 1. 关键路由渲染断言 =====
 	const routes = [
 		["/", ["nav", "main"]],
-		["/archives/", ["main"]],
+		["/archive/", ["main"]],
 		["/dynamic/", ["main"]],
 		["/friends/", ["main"]],
 		["/guestbook/", ["main"]],
@@ -95,7 +95,7 @@ try {
 	check("SEO 首页 JSON-LD", home.html.includes("application/ld+json"));
 
 	// 文章详情（从归档取第一个文章链接）
-	const archive = await fetchPage("/archives/");
+	const archive = await fetchPage("/archive/");
 	const postHref = archive.html.match(/href="(\/posts\/[^"]+)"/)?.[1];
 	if (postHref) {
 		const post = await fetchPage(postHref);

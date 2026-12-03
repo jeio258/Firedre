@@ -1,36 +1,25 @@
 // 第三方代理共享：轻量内存限流 + 响应缓存（prod caches.default / dev 跳过）
 
 import { getClientIp } from "@server/utils/clientIp";
-import { pruneBoundedMap } from "@shared/utils/bounded-map";
+import {
+	checkMemoryRateLimit,
+	type RateLimitConfig,
+} from "@server/utils/rateLimiter";
 
-const RATE_LIMIT_MAX = 30;
-const RATE_LIMIT_WINDOW_MS = 60_000;
-const CACHE_TTL_SEC = 300;
-// 限流桶上限：超限时清理过期项/整体清空，防长驻 isolate 内存无界增长
-const RATE_BUCKETS_MAX = 5000;
-
-// 单实例内尽力限流：per-IP 滑动窗口，超出返回 true（应拒绝）
-// 存于 globalThis：dev 下模块可能按请求重新求值，globalThis 跨请求保留状态
-const g = globalThis as unknown as {
-	__proxyRateBuckets?: Map<string, { count: number; resetAt: number }>;
+// 单实例内尽力限流：per-IP 固定窗口，超出返回 true（应拒绝）
+const RATE_LIMIT: RateLimitConfig = {
+	scope: "proxy",
+	windowMs: 60_000,
+	maxRequests: 30,
 };
-g.__proxyRateBuckets ??= new Map();
-const buckets: Map<string, { count: number; resetAt: number }> =
-	g.__proxyRateBuckets;
+const CACHE_TTL_SEC = 300;
 
 function proxyRateLimited(request: Request): boolean {
-	// IP 口径与 server/utils/clientIp 统一（CF-Connecting-IP 单源）
+	// IP 口径与 server/utils/clientIp 统一（CF-Connecting-IP 单源）；
+	// 键格式与 withRateLimit 一致（scope:ip:windowMs:max），不同配置互不串桶
 	const ip = getClientIp(request);
-	const now = Date.now();
-	pruneBoundedMap(buckets, now, RATE_BUCKETS_MAX);
-	const b = buckets.get(ip);
-	if (!b || b.resetAt <= now) {
-		buckets.set(ip, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_MS });
-		return false;
-	}
-	b.count += 1;
-	if (b.count > RATE_LIMIT_MAX) return true;
-	return false;
+	const key = `${RATE_LIMIT.scope}:${ip}:${RATE_LIMIT.windowMs}:${RATE_LIMIT.maxRequests}`;
+	return !checkMemoryRateLimit(key, RATE_LIMIT).allowed;
 }
 
 function cacheKey(url: URL): string {

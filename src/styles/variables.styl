@@ -49,15 +49,12 @@
   --muted: oklch(0.93 0.015 var(--hue))
   --selection-bg: oklch(0.90 0.05 var(--hue))
   --codeblock-bg: oklch(0.17 0.015 var(--hue))
-  --codeblock-topbar-bg: oklch(0.3 0.02 var(--hue))
 
   --license-block-bg: rgba(0, 0, 0, 0.03)
 
   --link-underline: oklch(0.93 0.04 var(--hue))
   --link-hover: oklch(0.95 0.025 var(--hue))
   --link-active: oklch(0.90 0.05 var(--hue))
-
-  --float-panel-bg: white
 
   --scrollbar-bg-light: rgba(0, 0, 0, 0.4)
   --scrollbar-bg-hover-light: rgba(0, 0, 0, 0.5)
@@ -71,9 +68,6 @@
   --scrollbar-bg-hover: var(--scrollbar-bg-hover-light)
   --scrollbar-bg-active: var(--scrollbar-bg-active-light)
 
-  --display-light-icon: 1
-  --display-dark-icon: 0
-
   --admonitions-color-tip: oklch(0.7 0.14 180)
   --admonitions-color-note: oklch(0.7 0.14 250)
   --admonitions-color-important: oklch(0.7 0.14 310)
@@ -84,10 +78,7 @@
   --toc-btn-hover: oklch(0.92 0.05 var(--hue))
   --toc-btn-active: oklch(0.90 0.06 var(--hue))
   --toc-indicator-bg: oklch(0.92 0.015 var(--hue))
-  --toc-width: calc((100vw - var(--page-width)) / 2 - 1rem)
   --toc-item-active: oklch(0.70 0.13 var(--hue))
-
-  --l2d-msg-bg: oklch(0.7 0.14 var(--hue))
 
   --color-selection-bar: linear-gradient(to right, oklch(0.80 0.10 0), oklch(0.80 0.10 30), oklch(0.80 0.10 60), oklch(0.80 0.10 90), oklch(0.80 0.10 120), oklch(0.80 0.10 150), oklch(0.80 0.10 180), oklch(0.80 0.10 210), oklch(0.80 0.10 240), oklch(0.80 0.10 270), oklch(0.80 0.10 300), oklch(0.80 0.10 330), oklch(0.80 0.10 360))
 
@@ -132,7 +123,6 @@
   --muted: oklch(0.25 0.015 var(--hue))
   --selection-bg: oklch(0.40 0.08 var(--hue))
   --codeblock-bg: oklch(0.17 0.015 var(--hue))
-  --codeblock-topbar-bg: oklch(0.12 0.015 var(--hue))
 
   --license-block-bg: var(--codeblock-bg)
 
@@ -140,14 +130,9 @@
   --link-hover: oklch(0.40 0.08 var(--hue))
   --link-active: oklch(0.35 0.07 var(--hue))
 
-  --float-panel-bg: oklch(0.19 0.015 var(--hue))
-
   --scrollbar-bg: var(--scrollbar-bg-dark)
   --scrollbar-bg-hover: var(--scrollbar-bg-hover-dark)
   --scrollbar-bg-active: var(--scrollbar-bg-active-dark)
-
-  --display-light-icon: 0
-  --display-dark-icon: 1
 
   --admonitions-color-tip: oklch(0.75 0.14 180)
   --admonitions-color-note: oklch(0.75 0.14 250)
@@ -160,8 +145,6 @@
   --toc-btn-active: oklch(0.32 0.05 var(--hue))
   --toc-indicator-bg: oklch(0.28 0.04 var(--hue))
   --toc-item-active: oklch(0.35 0.07 var(--hue))
-
-  --l2d-msg-bg: oklch(0.35 0.08 var(--hue))
 
   --color-selection-bar: linear-gradient(to right, oklch(0.70 0.10 0), oklch(0.70 0.10 30), oklch(0.70 0.10 60), oklch(0.70 0.10 90), oklch(0.70 0.10 120), oklch(0.70 0.10 150), oklch(0.70 0.10 180), oklch(0.70 0.10 210), oklch(0.70 0.10 240), oklch(0.70 0.10 270), oklch(0.70 0.10 300), oklch(0.70 0.10 330), oklch(0.70 0.10 360))
 
@@ -186,12 +169,6 @@
   --duration-medium: 200ms
   --duration-slow: 250ms
   --duration-slower: 300ms
-
-  --delay-none: 0ms
-  --delay-short: 30ms
-  --delay-medium: 60ms
-  --delay-long: 90ms
-  --delay-longer: 120ms
 
 :root
 
@@ -279,41 +256,21 @@
   --scale-110: 1.1
 
 :root
-  --z-dropdown: 1000
-  --z-sticky: 1020
-  --z-fixed: 1030
+  /* 仅保留后台弹层（.pe-backdrop/.pe-drawer，见 public/admin/admin.css）消费的两个层级 */
   --z-modal-backdrop: 1040
   --z-modal: 1050
-  --z-popover: 1060
-  --z-tooltip: 1070
-  --z-toast: 1080
-  --z-navbar: 20
-  --z-banner: 10
-  --z-content: 30
-
-:root
-
-  --gpu-transform: translateZ(0)
-  --gpu-backface: hidden
-
-  --animation-fill-mode: both
-  --animation-timing: var(--ease-standard)
-  --animation-duration: var(--duration-medium)
 
 @media (max-width: 767px)
   :root
-    --container-width: var(--container-sm)
     --widget-gap: var(--widget-gap-mobile)
     --sidebar-width: var(--sidebar-width-mobile)
 
 @media (min-width: 768px) and (max-width: 1279px)
   :root
-    --container-width: var(--container-md)
     --widget-gap: var(--widget-gap-tablet)
     --sidebar-width: var(--sidebar-width-tablet)
 
 @media (min-width: 1280px)
   :root
-    --container-width: var(--container-lg)
     --widget-gap: var(--widget-gap-desktop)
     --sidebar-width: var(--sidebar-width-desktop)

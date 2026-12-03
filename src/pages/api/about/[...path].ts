@@ -15,7 +15,8 @@ export const GET: APIRoute = async () => {
 	try {
 		const about = await getAbout(cfEnv, { includeSource: true });
 		if (!about) return json({ message: "关于页数据不存在" }, 404);
-		return json(about);
+		// 公开可缓存但必须回源校验：后台保存后立刻可见，不再等 60s 旧内容过期
+		return json(about, 200, "list");
 	} catch (error) {
 		return fromServiceError(error);
 	}
@@ -25,7 +26,7 @@ export const PUT: APIRoute = withAdmin(async ({ request }) => {
 	const body = await request.text();
 	if (!body.trim()) return badRequest("内容不能为空");
 	const result = await upsertAbout(cfEnv, body);
-	return json({ ok: true, ...result });
+	return json({ ok: true, ...result }, 200, "private");
 });
 
 export const ALL: APIRoute = async () => methodNotAllowed(["GET", "PUT"]);

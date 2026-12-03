@@ -84,24 +84,14 @@ export const GET: APIRoute = async ({ params, request }) => {
 	const segments = pathSegments(params);
 	const action = segments[0] || "";
 
-	if (action !== "me" && action !== "stats")
-		return json({ message: "Not found" }, 404);
+	if (action !== "stats") return json({ message: "Not found" }, 404);
 
 	try {
 		const isAdmin = await verifyAdminRequest(request, cfEnv);
 		// 未认证返回 401（前端 AdminApp 已按 401 处理）；语义规范、便于监控识别
 		if (!isAdmin) return json({ authenticated: false }, 401, "private");
 
-		if (action === "me") {
-			const me = await getAuthUser(request, cfEnv);
-			return json(
-				{ authenticated: true, username: me?.name || me?.email || "" },
-				200,
-				"private",
-			);
-		}
-
-		// action === "stats"：后台仪表盘聚合
+		// 后台仪表盘聚合
 		const stats = await collectAdminStats(cfEnv.DB);
 		return jsonWithHeaders(stats);
 	} catch (error) {

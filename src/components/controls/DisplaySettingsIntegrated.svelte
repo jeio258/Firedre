@@ -15,6 +15,7 @@ import {
 	BREAKPOINT_TABLET,
 	BREAKPOINT_WIDE,
 } from "@utils/breakpoints";
+import { applyPostListLayout } from "@utils/post-list-layout";
 import {
 	getDefaultBannerCarouselEnabled,
 	getDefaultBannerTitleEnabled,
@@ -359,6 +360,7 @@ function resetWallpaperMode() {
 function resetLayout() {
 	currentLayout = effectiveDefaultLayout;
 	localStorage.removeItem("postListLayout");
+	applyPostListLayout(effectiveDefaultLayout);
 
 	// 触发自定义事件，通知页面布局已改变
 	const event = new CustomEvent("layoutChange", {
@@ -481,6 +483,7 @@ function checkScreenSize() {
 	// 低于380px强制网格模式
 	if (window.innerWidth < BREAKPOINT_COMPACT && currentLayout === "list") {
 		currentLayout = "grid";
+		applyPostListLayout("grid");
 		const event = new CustomEvent("layoutChange", {
 			detail: { layout: "grid" },
 		});
@@ -518,6 +521,7 @@ function switchLayout() {
 	isSwitching = true;
 	currentLayout = currentLayout === "list" ? "grid" : "list";
 	localStorage.setItem("postListLayout", currentLayout);
+	applyPostListLayout(currentLayout);
 
 	// 触发自定义事件，通知页面布局已改变
 	const event = new CustomEvent("layoutChange", {
@@ -563,6 +567,7 @@ onMount(() => {
 				? mobileDefaultLayout
 				: defaultLayout;
 	}
+	applyPostListLayout(currentLayout);
 
 	// resize 高频触发，rAF 合帧避免连续重算布局状态
 	let resizeRaf = 0;

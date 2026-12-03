@@ -2,6 +2,7 @@
 import { apiJson } from "@/lib/adminApi";
 import { clearDraft, getDraft } from "@/lib/adminDrafts";
 import { registerSaveAll } from "@/lib/adminSave";
+import { invalidate } from "@/lib/adminViewCache";
 import { onMountAsync } from "@/utils/svelte-mount";
 import Switch from "./Switch.svelte";
 
@@ -29,6 +30,9 @@ type FormField = {
 };
 
 const API_PATH = "/api/site-links/";
+// 本面板同时有「链接列表」与「域名」两个草稿/保存项；用独立 label 避免与友链编辑器互相覆盖
+const DRAFT_LINKS = "站点链接列表";
+const DRAFT_DOMAIN = "站点链接域名";
 
 const LOCATION_LABELS: Record<Location, string> = {
 	navbar: "导航栏「链接」下拉",
@@ -181,7 +185,7 @@ async function submit() {
 			body: JSON.stringify(payload),
 		});
 		message = "已保存";
-		clearDraft("友链");
+		clearDraft(DRAFT_LINKS);
 		showForm = false;
 		editingId = null;
 		await load();
@@ -231,8 +235,9 @@ async function saveSiteUrl() {
 			headers: { "Content-Type": "application/json" },
 			body: JSON.stringify({ groups: { basic: { siteUrl: val } } }),
 		});
+		invalidate("/api/settings/");
 		siteUrlMsg = "域名已保存 ✓";
-		clearDraft("站点链接");
+		clearDraft(DRAFT_DOMAIN);
 		return true;
 	} catch (err) {
 		siteUrlMsg = err instanceof Error ? err.message : "网络错误";
@@ -250,26 +255,26 @@ onMountAsync(async () => {
 		showForm?: boolean;
 		editingId?: number | null;
 		formValues?: Record<string, string | number | boolean>;
-	}>("友链");
+	}>(DRAFT_LINKS);
 	if (dLinks) {
 		showForm = dLinks.showForm ?? false;
 		editingId = dLinks.editingId ?? null;
 		if (dLinks.formValues) formValues = dLinks.formValues;
-		clearDraft("友链");
+		clearDraft(DRAFT_LINKS);
 	}
 
-	const dDomain = getDraft<{ siteUrl?: string }>("站点链接");
+	const dDomain = getDraft<{ siteUrl?: string }>(DRAFT_DOMAIN);
 	if (dDomain?.siteUrl != null) {
 		siteUrl = dDomain.siteUrl;
-		clearDraft("站点链接");
+		clearDraft(DRAFT_DOMAIN);
 	}
 
 	const unregisterLinks = registerSaveAll(
-		"友链",
+		DRAFT_LINKS,
 		() => (showForm ? submit() : true),
 		() => ({ showForm, editingId, formValues }),
 	);
-	const unregisterDomain = registerSaveAll("站点链接", saveSiteUrl, () => ({
+	const unregisterDomain = registerSaveAll(DRAFT_DOMAIN, saveSiteUrl, () => ({
 		siteUrl,
 	}));
 
