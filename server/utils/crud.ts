@@ -1,4 +1,3 @@
-import type { CacheDomain } from "../../src/lib/htmlCacheKey";
 import type { CloudflareEnv } from "../../types/env";
 import { bumpContentVersion } from "../settings/service";
 import { UserError } from "./userError";
@@ -24,12 +23,6 @@ export interface CrudConfig<
 	enabledFilter?: (raw: unknown) => { sql: string; bind: unknown[] } | null;
 
 	notFoundMessage: string;
-
-	/**
-	 * 变更时失效的内容域。缺省 = 全部域：该表数据若出现在页脚/侧栏等共享区域，
-	 * 过失效比漏失效安全。
-	 */
-	cacheDomains?: readonly CacheDomain[];
 }
 
 export function createCrudService<
@@ -90,7 +83,7 @@ export function createCrudService<
 		const id = Number(result.meta?.last_row_id ?? 0);
 		const created = await get(env, id);
 		if (!created) throw new UserError("创建失败");
-		await bumpContentVersion(env, cfg.cacheDomains);
+		await bumpContentVersion(env);
 		return created;
 	}
 
@@ -109,7 +102,7 @@ export function createCrudService<
 			.run();
 		const updated = await get(env, id);
 		if (!updated) throw new UserError(cfg.notFoundMessage);
-		await bumpContentVersion(env, cfg.cacheDomains);
+		await bumpContentVersion(env);
 		return updated;
 	}
 
@@ -118,7 +111,7 @@ export function createCrudService<
 			.bind(id)
 			.run();
 		const removed = (result.meta?.changes ?? 0) > 0;
-		if (removed) await bumpContentVersion(env, cfg.cacheDomains);
+		if (removed) await bumpContentVersion(env);
 		return removed;
 	}
 

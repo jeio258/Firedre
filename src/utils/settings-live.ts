@@ -1,11 +1,6 @@
 // 设置实时感知（L2，总指令：动态为唯一主路径）：
 // 后台设置变更（版本号递增）后，已打开的页面在前台/导航时拉取最新客户端设置，
-// 写回内联数据节点并派发事件——消费方据此实时重读。
-import {
-	SETTINGS_NODE_ID,
-	writeClientData,
-} from "@shared/config/runtime/client-data";
-
+// 原地更新 window.__FIREFLY_SETTINGS__ 并派发事件——消费方据此实时重读。
 const versionAttr = "data-settings-version";
 const EVENT = "firedre:settings-changed";
 
@@ -33,7 +28,8 @@ export async function checkSettingsChanged(
 		};
 		if (!data.version || data.version === currentVersion) return false;
 		currentVersion = data.version;
-		writeClientData(SETTINGS_NODE_ID, data.settings ?? {});
+		(window as { __FIREFLY_SETTINGS__?: unknown }).__FIREFLY_SETTINGS__ =
+			data.settings ?? {};
 		document.dispatchEvent(
 			new CustomEvent(EVENT, { detail: { version: currentVersion } }),
 		);

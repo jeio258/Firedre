@@ -1,8 +1,4 @@
 import {
-	readClientData,
-	SETTINGS_NODE_ID,
-} from "@shared/config/runtime/client-data";
-import {
 	DIAGRAM_CONTAINER,
 	MERMAID_CONTAINER,
 	MERMAID_ERROR,
@@ -90,9 +86,17 @@ async function highlight(root: ParentNode) {
 
 async function renderMermaid(root: ParentNode) {
 	// 后台站点设置可关闭 Mermaid 渲染
-	const settings = readClientData<{
-		mermaid?: { enabled?: boolean; lightTheme?: string; darkTheme?: string };
-	}>(SETTINGS_NODE_ID);
+	const settings = (
+		window as unknown as {
+			__FIREFLY_SETTINGS__?: {
+				mermaid?: {
+					enabled?: boolean;
+					lightTheme?: string;
+					darkTheme?: string;
+				};
+			};
+		}
+	).__FIREFLY_SETTINGS__;
 	if (settings?.mermaid?.enabled === false) return;
 	// 主题跟随后台设置（runtime），静态 mermaidConfig 仅作构建期兜底
 	const lightTheme = (settings?.mermaid?.lightTheme ||

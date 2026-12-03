@@ -1,6 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { mergeWithDefaults } from "../shared/config/runtime/client-data";
-import { settingsDefaults } from "../shared/config/settings-defaults";
 import { toClientSettings } from "../src/utils/client-settings";
 
 function mergedFixture() {
@@ -31,29 +29,25 @@ function mergedFixture() {
 }
 
 describe("toClientSettings", () => {
-	it("只下发客户端白名单内的配置组与平铺键（内容为差量，键名必须落在白名单内）", () => {
+	it("仅下发客户端白名单内的配置组", () => {
 		const result = toClientSettings(mergedFixture());
-		const allowedGroups = new Set([
-			"basic",
-			"theme",
-			"panel",
-			"effects",
-			"mermaid",
-			"expressiveCode",
-			"nav",
-			"post",
-		]);
-		const allowedFlat = new Set<string>();
-		for (const group of allowedGroups) {
-			for (const key of Object.keys(
-				(settingsDefaults as Record<string, Record<string, unknown>>)[group] ??
-					{},
-			))
-				allowedFlat.add(key);
-		}
-		for (const key of Object.keys(result)) {
-			expect(allowedGroups.has(key) || allowedFlat.has(key)).toBe(true);
-		}
+
+		expect(Object.keys(result).sort()).toEqual(
+			[
+				"basic",
+				"effects",
+				"expressiveCode",
+				"mermaid",
+				"panel",
+				"theme",
+				// 导航模式与文章底部区块开关需实时下发（L2 设置实时感知）
+				"nav",
+				"post",
+				"hue",
+				"pageWidth",
+				"title",
+			].sort(),
+		);
 	});
 
 	it("不下发含凭据的后台配置组", () => {
@@ -75,11 +69,8 @@ describe("toClientSettings", () => {
 		expect(JSON.stringify(result)).not.toContain("imgbed_secret_token");
 	});
 
-	it("差量合并默认值后恢复白名单组与平铺键的取值", () => {
-		const result = mergeWithDefaults<Record<string, unknown>>(
-			toClientSettings(mergedFixture()),
-			settingsDefaults,
-		);
+	it("保留白名单组与平铺键的取值", () => {
+		const result = toClientSettings(mergedFixture());
 
 		expect((result.basic as Record<string, unknown>).title).toBe("Firedre");
 		expect((result.theme as Record<string, unknown>).mode).toBe("banner");

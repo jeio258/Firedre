@@ -121,22 +121,16 @@ const sidebar = getEffectiveSidebarState(
 const sidebarRuntime = getSidebarConfig(Astro.locals);
 
 const { hasWallpaper } = banner;
-// 壁纸只有作为视觉主体（全屏/覆盖模式）时才值得抢首屏带宽；
-// banner/可切换模式下 LCP 是标题文本，预取壁纸会把 CSS 与字体挤后。
-const wallpaperIsSubject =
-	wallpaperConfig.mode === "fullscreen" || wallpaperConfig.mode === "overlay";
 // 壁纸 preload URL：仅外部 http 图片（本地图片走 _image 按需优化，URL 不可预测，不预取）
 const proxiedWallpaperPreload = (u?: string) =>
 	u && (/^https:\/\//.test(u) || u.startsWith("/api/cover-proxy/")) ? u : null;
-const wallpaperPreloadUrl =
-	hasWallpaper && wallpaperIsSubject
-		? proxiedWallpaperPreload(backgroundImages.desktop[0])
-		: null;
+const wallpaperPreloadUrl = hasWallpaper
+	? proxiedWallpaperPreload(backgroundImages.desktop[0])
+	: null;
 // 移动端单独 preload：断点不同则两张图 URL 不同，缺此声明移动端首图会降级为普通优先级
-const wallpaperPreloadUrlMobile =
-	hasWallpaper && wallpaperIsSubject
-		? proxiedWallpaperPreload(backgroundImages.mobile[0])
-		: null;
+const wallpaperPreloadUrlMobile = hasWallpaper
+	? proxiedWallpaperPreload(backgroundImages.mobile[0])
+	: null;
 const {
 	hideSidebarOnPostPage,
 	hasLeftComponents,

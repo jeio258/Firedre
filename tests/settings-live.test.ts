@@ -5,8 +5,6 @@ function setupDom() {
 	const listeners: Record<string, () => void> = {};
 	vi.stubGlobal("document", {
 		documentElement: { getAttribute: () => "" },
-		// settings-live 写回内联数据节点，真实 DOM 一定有 getElementById
-		getElementById: () => null,
 		addEventListener: (t: string, cb: () => void) => {
 			listeners[t] = cb;
 		},

@@ -1,11 +1,11 @@
 ---
-import { getWallpaperConfig } from "@shared/config/runtime";
 import ImageWrapper from "@/components/common/ImageWrapper.astro";
 import ScrollDownIndicator from "@/components/controls/ScrollDownIndicator.astro";
 import BackgroundPlayer from "@/components/features/BackgroundPlayer.astro";
 import BannerHomeTextOverlay from "@/components/layout/BannerHomeTextOverlay.astro";
 import BannerPostMetaOverlay from "@/components/layout/BannerPostMetaOverlay.astro";
 import { backgroundWallpaper } from "@/config";
+import { getWallpaperConfig } from "@shared/config/runtime";
 import type {
 	BannerPostMeta,
 	BannerVisibilityState,
@@ -24,45 +24,17 @@ const { state, backgroundImages, title, bannerPostMeta } = Astro.props;
 const wallpaperConfig = getWallpaperConfig(Astro.locals);
 const bgPlayerEnable = wallpaperConfig.playerEnable;
 const bgPlayerUrl = String(
-	typeof wallpaperConfig.src === "object" && !Array.isArray(wallpaperConfig.src)
-		? ((wallpaperConfig.src as { playerUrl?: unknown }).playerUrl ?? "")
-		: "",
+	(typeof wallpaperConfig.src === "object" && !Array.isArray(wallpaperConfig.src)
+		? (wallpaperConfig.src as { playerUrl?: unknown }).playerUrl ?? ""
+		: ""),
 );
-const bgPlayerMode = (wallpaperConfig.common?.playerMode || "order") as
-	| "order"
-	| "random";
+const bgPlayerMode = (wallpaperConfig.common?.playerMode || "order") as "order" | "random";
 
 const bgOverlayOpacity = wallpaperConfig.overlay?.opacity ?? 0.8;
 const bgOverlayBlur = wallpaperConfig.overlay?.blur ?? 0;
-const bgOverlayZIndex = backgroundWallpaper.overlay?.zIndex ?? 0;
+const bgOverlayZIndex = backgroundWallpaper.overlay?.zIndex ?? 0;---
 
-const wallpaperIsSubject = state.isFullscreenMode || state.isOverlayMode;
-
-const wallpaperVisible =
-	state.isWallpaperSwitchable ||
-	state.isBannerMode ||
-	state.isFullscreenMode ||
-	state.isOverlayMode;
-
-// 外链/cover-proxy 首图已由 MainGridLayout → SiteSeoMeta 在 <head> 预加载；
-// 这里只补它未覆盖的站内绝对路径（ImageWrapper 原样输出，不走 _image 重写）。
-// 视频不能按 image 预加载，故按扩展名排除。
-const VIDEO_SRC_RE = /\.(mp4|webm|ogv|ogg|m3u8)(?:[?#]|$)/i;
-const firstImagePreload = (src?: string) =>
-	wallpaperIsSubject &&
-	src?.startsWith("/") &&
-	!src.startsWith("/api/cover-proxy/") &&
-	!VIDEO_SRC_RE.test(src)
-		? src
-		: null;
-const mobilePreload = firstImagePreload(backgroundImages.mobile[0]);
-const desktopPreload = firstImagePreload(backgroundImages.desktop[0]);
----
-
-{mobilePreload && <link rel="preload" as="image" href={mobilePreload} media="(max-width: 1023px)" fetchpriority="high" />}
-{desktopPreload && <link rel="preload" as="image" href={desktopPreload} media="(min-width: 1024px)" fetchpriority="high" />}
-
-{wallpaperVisible && (
+{(state.isWallpaperSwitchable || state.isBannerMode || state.isFullscreenMode || state.isOverlayMode) && (
 <div id="wallpaper-wrapper" class="absolute z-10 w-full overflow-hidden" style={`--overlay-opacity: ${bgOverlayOpacity}; --overlay-z-index: ${bgOverlayZIndex}; --overlay-blur: ${bgOverlayBlur}px;`}>
 
     {state.hasMultipleImages ? (
@@ -196,7 +168,6 @@ const desktopPreload = firstImagePreload(backgroundImages.desktop[0]);
                         widths={[640, 828]}
                         sizes="100vw"
                         loading="eager"
-                        fetchpriority={wallpaperIsSubject ? "high" : "auto"}
                         quality={state.mobileQuality}
                     />
                 </template>
@@ -213,8 +184,8 @@ const desktopPreload = firstImagePreload(backgroundImages.desktop[0]);
                         width={1920}
                         widths={[1280, 1920]}
                         sizes="100vw"
-                        loading="eager"
-                        fetchpriority={wallpaperIsSubject ? "high" : "auto"}
+                        loading="lazy"
+                        fetchpriority="high"
                         quality={state.configQuality}
                     />
                 </template>
@@ -701,7 +672,7 @@ const desktopPreload = firstImagePreload(backgroundImages.desktop[0]);
 )}
 
 {                                                  }
-{!wallpaperVisible && (
+{!(state.isWallpaperSwitchable || state.isBannerMode || state.isFullscreenMode || state.isOverlayMode) && (
 <>
     <div id="banner-overlay-container" class="hidden"></div>
     <div id="banner-dim-container" class="hidden"></div>

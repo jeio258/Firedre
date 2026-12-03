@@ -20,24 +20,7 @@ for (const group of CLIENT_SETTING_GROUPS) {
 	for (const key of Object.keys(fields ?? {})) clientFlatKeys.add(key);
 }
 
-/**
- * 与默认值相同的键不下发：客户端本来就带着 settingsDefaults，
- * 内联一份等值数据等于重复传输。
- */
-function diffFromDefaults(value: unknown, base: unknown): unknown | undefined {
-	if (Array.isArray(value) || value === null || typeof value !== "object") {
-		return value === base ? undefined : value;
-	}
-	const baseObject = (base ?? {}) as Record<string, unknown>;
-	const out: Record<string, unknown> = {};
-	for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
-		const diff = diffFromDefaults(child, baseObject[key]);
-		if (diff !== undefined) out[key] = diff;
-	}
-	return Object.keys(out).length > 0 ? out : undefined;
-}
-
-export function toClientSettings(merged: unknown): Record<string, unknown> {
+export function toClientSettings(merged: unknown) {
 	const source = (merged ?? {}) as Record<string, unknown>;
 	const out: Record<string, unknown> = {};
 
@@ -49,7 +32,5 @@ export function toClientSettings(merged: unknown): Record<string, unknown> {
 		if (key in source) out[key] = source[key];
 	}
 
-	return redactSensitive(
-		diffFromDefaults(out, settingsDefaults) ?? {},
-	) as Record<string, unknown>;
+	return redactSensitive(out);
 }

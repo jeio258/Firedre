@@ -10,8 +10,8 @@ let lastPreviewPort = null;
 
 const results = [];
 
-// 浏览器路径唯一来源：CHROME_PATH 优先，其次 Playwright 自带 Chromium。
-// 不再写死某个 chromium 版本目录（版本一变就失效）。
+// 浏览器路径唯一来源：CHROME_PATH 优先，其次 Playwright 自带 Chromium，最后系统 Chrome。
+// 不再扫描 ms-playwright 缓存目录（该目录已废弃，浏览器统一用系统 Chrome）。
 export async function resolveChromiumExecutable() {
 	const fromEnv = process.env.CHROME_PATH;
 	if (fromEnv && existsSync(fromEnv)) return fromEnv;
@@ -20,12 +20,22 @@ export async function resolveChromiumExecutable() {
 		const executablePath = chromium.executablePath();
 		if (executablePath && existsSync(executablePath)) return executablePath;
 	} catch {}
+	for (const p of [
+		"/usr/bin/google-chrome",
+		"/usr/bin/google-chrome-stable",
+		"/usr/bin/chromium",
+	]) {
+		if (existsSync(p)) return p;
+	}
 	return null;
 }
 
 async function launchChromium(chromium) {
 	const executablePath = await resolveChromiumExecutable();
-	return chromium.launch(executablePath ? { executablePath } : {});
+	return chromium.launch({
+		...(executablePath ? { executablePath } : { channel: "chrome" }),
+		args: ["--no-sandbox"],
+	});
 }
 
 export function check(name, ok, detail = "") {

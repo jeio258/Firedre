@@ -12,27 +12,7 @@ const MAX_REDIRECTS = 3;
 // 一张慢图能把队列拖到 LCP 数秒），6s 后快速 502 让前端 CoverImage 兜底换图
 const UPSTREAM_TIMEOUT_MS = 6_000;
 
-// 成功缓存：随机图源在服务端跟 302 定型，代理 URL 的缓存键稳定（见上方 cacheKey），
-// 可按长 TTL 缓存。边缘 7d 把回源压到「配置变更/缓存逐出」级别；浏览器 1h 只限制本地
-// 副本，实际上用户看到的换图周期由边缘 TTL 决定。stale 1d 兜底上游过期/挂掉时先回旧图。
-const IMAGE_CACHE_CONTROL =
-	"public, max-age=3600, s-maxage=604800, stale-while-revalidate=86400";
-// 与 s-maxage 对齐，让 Worker 子请求缓存与边缘缓存同时到期
-const UPSTREAM_CACHE_TTL_SEC = 604_800;
-// 失败：占位 SVG 不写 Cache API，并且 no-store 挡住浏览器/中间缓存，图床恢复后立即自愈
-const FAIL_CACHE_CONTROL = "no-store";
-// f=auto 时同一 URL 会按 Accept 输出 avif/webp，显式声明避免缓存串味
-const VARY = "Accept";
-
-const responseHeaders = (contentType: string, cacheControl: string) => {
-	const headers = new Headers();
-	headers.set("content-type", contentType);
-	headers.set("cache-control", cacheControl);
-	headers.set("vary", VARY);
-	return headers;
-};
-
-// 远程封面同源代理：按宽度请求 Cloudflare 图像缩放；缩放不可用时透传原图，失败时返回中性占位图
+// 远程封面同源代理：按宽度请求 Cloudflare 图像缩放；缩放不可用时透传原图，失败时 302 回退原图
 export const GET: APIRoute = async ({ request }) => {
 	const url = new URL(request.url);
 	const raw = url.searchParams.get("u");
@@ -80,11 +60,14 @@ export const GET: APIRoute = async ({ request }) => {
 		'<rect width="16" height="9" fill="#d4d4d8"/>' +
 		'<path d="M0 9 L5.5 3.5 L8.5 6.5 L11 4.5 L16 9 Z" fill="#c4c6cb"/>' +
 		"</svg>";
-	// 占位是暂态，不写 caches.default（仅成功路径 put）；no-store 让失败不进任何缓存
+	// 短 TTL：占位是暂态，图床恢复后几分钟内自愈；不写 caches.default（仅成功路径 put）
 	const placeholderResponse = () =>
 		new Response(PLACEHOLDER_SVG, {
 			status: 200,
-			headers: responseHeaders("image/svg+xml", FAIL_CACHE_CONTROL),
+			headers: {
+				"content-type": "image/svg+xml",
+				"cache-control": "public, max-age=300, stale-while-revalidate=3600",
+			},
 		});
 
 	// 项目全局类型中 caches.default 仅声明 match/put
@@ -98,13 +81,10 @@ export const GET: APIRoute = async ({ request }) => {
 			.caches.default;
 		const cached = await cache.match(cacheKey);
 		if (cached) {
-			// cache.match 返回的 Response headers 不可变，外层 middleware 需要追加安全头，需重建；
-			// 旧条目可能没有 Vary，回放时补齐
-			const headers = new Headers(cached.headers);
-			headers.set("vary", VARY);
+			// cache.match 返回的 Response headers 不可变，外层 middleware 需要追加安全头，需重建
 			return new Response(cached.body, {
 				status: cached.status,
-				headers,
+				headers: cached.headers,
 			});
 		}
 	} catch {
@@ -135,7 +115,7 @@ export const GET: APIRoute = async ({ request }) => {
 						},
 						cf: {
 							image: { width, quality: 80, format: imageFormat },
-							cacheTtl: UPSTREAM_CACHE_TTL_SEC,
+							cacheTtl: 86400,
 						},
 						redirect: "manual",
 						signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
@@ -150,18 +130,24 @@ export const GET: APIRoute = async ({ request }) => {
 					if (!next) break; // 目标不安全或非 https → 不跟随
 					current = next;
 				}
-				const contentType = upstream?.headers.get("content-type") || "";
+				if (!upstream) return placeholderResponse();
+				const contentType = upstream.headers.get("content-type") || "";
 				if (
-					!upstream ||
 					!upstream.ok ||
 					!upstream.body ||
 					!contentType.startsWith("image/")
 				) {
 					return placeholderResponse();
 				}
-				const resp = new Response(upstream.body, {
-					headers: responseHeaders(contentType, IMAGE_CACHE_CONTROL),
-				});
+				const headers = new Headers();
+				headers.set("content-type", contentType);
+				// 浏览器 1h、边缘 1 天：随机壁纸需要保留换图节奏，不能按天粘住；
+				// 过期后 stale-while-revalidate 先回旧图、后台再验证，避免首屏无图
+				headers.set(
+					"cache-control",
+					"public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800",
+				);
+				const resp = new Response(upstream.body, { headers });
 				if (cache) {
 					try {
 						await cache.put(cacheKey, resp.clone());

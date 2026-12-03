@@ -20,7 +20,6 @@
 		"type-check": "astro check",
 		"test": "vitest run",
 		"test:watch": "vitest",
-		"warmup": "node scripts/warmup.mjs",
 		"qa:swup": "node scripts/qa/swup-listeners.mjs",
 		"qa:stale": "node scripts/qa/stale-class-refs.mjs",
 		"qa:admin": "node scripts/qa/admin-crud.mjs",
@@ -36,9 +35,7 @@
 		"preinstall": "npx only-allow pnpm",
 		"d1:migrate": "npx wrangler d1 migrations apply firedre-blog --remote",
 		"d1:migrate:local": "npx wrangler d1 migrations apply firedre-blog --local",
-		"db:retention": "node scripts/db-retention.mjs",
-		"db:retention:dry": "node scripts/db-retention.mjs --dry-run",
-		"deploy": "pnpm build && wrangler pages deploy dist --project-name firedre && (pnpm warmup || echo '[deploy] 预热未全部成功（部署本身已完成）')",
+		"deploy": "pnpm build && wrangler pages deploy dist --project-name firedre",
 		"deploy:dry": "pnpm build && wrangler pages deploy dist --project-name firedre --dry-run",
 		"check:svelte": "svelte-check --tsconfig ./tsconfig.svelte.json"
 	},
