@@ -47,12 +47,6 @@ html.is-page-transitioning #header-waves {
     contain: layout style paint;
 }
 
-.theme-changing #header-waves {
-    will-change: auto;
-    transform: translateZ(0);
-    backface-visibility: hidden;
-}
-
 .is-theme-transitioning #header-waves {
     color: var(--page-bg);
     isolation: isolate;
