@@ -3,12 +3,6 @@
    PC（min-width:1024px 且鼠标）不得命中任何一条。 */
 
 @media (max-width: 1023px) {
-	/* 认证卡片先占位：loading 骨架约 124px，表单约 600px，垂直居中使水合后上移 241px（CLS 0.257）。
-	   卡片最小高度取移动端根字号下的 33rem（462px），把位移压到 30px 内。 */
-	.auth-standalone__card {
-		min-height: 33rem;
-	}
-
 	/* 安全区：无刘海设备 env() 为 0，等价于没写。 */
 	body {
 		padding-left: env(safe-area-inset-left, 0px);

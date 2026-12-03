@@ -9,10 +9,7 @@ import I18nKey from "@i18n/i18nKey";
 import { i18n } from "@i18n/translation";
 import type { SettingsView } from "@server/settings/service";
 import { getPanelConfig, getWallpaperConfig } from "@shared/config/runtime";
-import {
-	readClientData,
-	SETTINGS_NODE_ID,
-} from "@shared/config/runtime/client-data";
+import { readClientSettings } from "@shared/config/runtime/client-data";
 import {
 	BREAKPOINT_COMPACT,
 	BREAKPOINT_LIST_LAYOUT,
@@ -90,7 +87,7 @@ const settings: SettingsView =
 	typeof _settingsProp === "object" &&
 	Object.keys(_settingsProp).length > 0
 		? _settingsProp
-		: (readClientData<SettingsView>(SETTINGS_NODE_ID) ?? {});
+		: (readClientSettings() as SettingsView);
 // 后台可编辑项统一走 runtime 收敛入口（内部含静态兜底与类型归一）
 const panelView = getPanelConfig({ settings });
 const wallpaperView = getWallpaperConfig({ settings });

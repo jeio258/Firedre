@@ -36,6 +36,8 @@ const bgOverlayOpacity = wallpaperConfig.overlay?.opacity ?? 0.8;
 const bgOverlayBlur = wallpaperConfig.overlay?.blur ?? 0;
 const bgOverlayZIndex = backgroundWallpaper.overlay?.zIndex ?? 0;
 
+const wallpaperIsSubject = state.isFullscreenMode || state.isOverlayMode;
+
 const wallpaperVisible =
 	state.isWallpaperSwitchable ||
 	state.isBannerMode ||
@@ -47,7 +49,7 @@ const wallpaperVisible =
 // 视频不能按 image 预加载，故按扩展名排除。
 const VIDEO_SRC_RE = /\.(mp4|webm|ogv|ogg|m3u8)(?:[?#]|$)/i;
 const firstImagePreload = (src?: string) =>
-	wallpaperVisible &&
+	wallpaperIsSubject &&
 	src?.startsWith("/") &&
 	!src.startsWith("/api/cover-proxy/") &&
 	!VIDEO_SRC_RE.test(src)
@@ -194,7 +196,7 @@ const desktopPreload = firstImagePreload(backgroundImages.desktop[0]);
                         widths={[640, 828]}
                         sizes="100vw"
                         loading="eager"
-                        fetchpriority="high"
+                        fetchpriority={wallpaperIsSubject ? "high" : "auto"}
                         quality={state.mobileQuality}
                     />
                 </template>
@@ -212,7 +214,7 @@ const desktopPreload = firstImagePreload(backgroundImages.desktop[0]);
                         widths={[1280, 1920]}
                         sizes="100vw"
                         loading="eager"
-                        fetchpriority="high"
+                        fetchpriority={wallpaperIsSubject ? "high" : "auto"}
                         quality={state.configQuality}
                     />
                 </template>

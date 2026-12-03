@@ -16,7 +16,7 @@ const description = "注册 Firedre 账号，验证邮箱后参与评论与互�
 <Layout title={title} description={description}>
 	<main class="auth-standalone">
 		<a href="/" class="auth-standalone__back">← 返回首页</a>
-		<div class="auth-standalone__card">
+		<div class="auth-standalone__card auth-standalone__card--register">
 			<RegisterCard client:load />
 		</div>
 	</main>
@@ -33,6 +33,17 @@ const description = "注册 Firedre 账号，验证邮箱后参与评论与互�
 		gap: 1rem;
 		padding: 2.5rem 1rem;
 	}
+	/* 水合前骨架 132px（桌面）/462px（移动），水合后 662px / 603px。
+	   用实测最终高度占位，位移归零；代价是内容更短时下方留白。 */
+	.auth-standalone__card--register {
+		min-height: 41.4rem;
+	}
+	@media (max-width: 1023px) {
+		.auth-standalone__card--register {
+			min-height: 43.1rem;
+		}
+	}
+
 	.auth-standalone__card {
 		width: 100%;
 		/* 主题把 Tailwind 容器尺度重定义成 --container-md:100%（xs/sm/md 为流式），
