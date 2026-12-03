@@ -141,92 +141,19 @@ const rotateMinutes = Math.max(1, Number(hk.rotateMinutes) || 5);
   }
 </style>
 
-<script>
-	// 单例：Astro 打包后每页只下发一次（组件多实例共用同一 chunk），
-	// 遍历页面上全部 [data-hitokoto-card]，不再按实例重复内联整段逻辑。
-	type HitokotoData = { content: string; author: string };
-	// 幂等标记挂在元素自身上：模块被软导航重新执行时仍能识别已初始化的卡片，
-	// 避免重复绑定 click/visibilitychange 与重复计时器
-	type HitokotoCard = Element & { __hitokotoInited?: boolean };
+<script is:inline>
+	(() => {
+		// 实例作用域：is:inline 每实例各跑一份，左右栏重复配置时只操作自己这份
+		const root =
+			(document.currentScript && document.currentScript.parentElement) ||
+			document;
+		const card = root.querySelector("[data-hitokoto-card]");
+		if (!card) return;
 
-	const CARD_SELECTOR = "[data-hitokoto-card]";
-	// 单飞共享：同 API 的多实例同时挂载只打一次请求；settled 后清除，
-	// 轮转 refresh 仍各取新数据
-	const inFlight = new Map<string, Promise<HitokotoData>>();
-
-	async function fetchOnce(
-		api: string,
-		fallbackText: string,
-		fallbackSource: string,
-	): Promise<HitokotoData> {
-		try {
-			const resp = await fetch(api, { signal: AbortSignal.timeout(5000) });
-			if (!resp.ok) throw new Error("Network response was not ok.");
-			const contentType = resp.headers.get("content-type") || "";
-			if (contentType.includes("application/json")) {
-				const data = await resp.json();
-				return {
-					content:
-						data.hitokoto || data.content || data.sentence || data.text || "",
-					author:
-						data.from || data.author || data.source || data.from_who || "",
-				};
-			}
-			const text = await resp.text();
-			return { content: text.trim(), author: "" };
-		} catch {
-			return { content: fallbackText, author: fallbackSource };
-		}
-	}
-
-	function fetchHitokoto(
-		api: string,
-		fallbackText: string,
-		fallbackSource: string,
-	): Promise<HitokotoData> {
-		const pending = inFlight.get(api);
-		if (pending) return pending;
-		const task = fetchOnce(api, fallbackText, fallbackSource).finally(() => {
-			inFlight.delete(api);
-		});
-		inFlight.set(api, task);
-		return task;
-	}
-
-	function readCache(key: string): HitokotoData | null {
-		try {
-			const raw = sessionStorage.getItem(key);
-			return raw ? JSON.parse(raw) : null;
-		} catch {
-			return null;
-		}
-	}
-
-	function writeCache(key: string, data: HitokotoData) {
-		try {
-			sessionStorage.setItem(key, JSON.stringify(data));
-		} catch {}
-	}
-
-	function setupCard(card: HitokotoCard) {
-		if (card.__hitokotoInited) return;
-		const textEl = card.querySelector<HTMLElement>("[data-hitokoto-text]");
-		const authorEl = card.querySelector<HTMLElement>("[data-hitokoto-author]");
-		const refreshBtn = card.querySelector<HTMLElement>("[data-hitokoto-refresh]");
-		if (!textEl || !authorEl || !refreshBtn) return;
-		card.__hitokotoInited = true;
-		startCard(card, textEl, authorEl, refreshBtn);
-	}
-
-	// 元素引用作为参数传入：闭包内不再持有 querySelector 的可空类型
-	function startCard(
-		card: HitokotoCard,
-		textEl: HTMLElement,
-		authorEl: HTMLElement,
-		refreshBtn: HTMLElement,
-	) {
-
-		const api =
+		const textEl = root.querySelector("[data-hitokoto-text]");
+		const authorEl = root.querySelector("[data-hitokoto-author]");
+		const refreshBtn = root.querySelector("[data-hitokoto-refresh]");
+		const API =
 			card.getAttribute("data-hitokoto-api") ||
 			"https://v1.hitokoto.cn/?lang=cn";
 		const fallbackText =
@@ -234,9 +161,62 @@ const rotateMinutes = Math.max(1, Number(hk.rotateMinutes) || 5);
 			"世界很大，开心第一。";
 		const fallbackSource =
 			card.getAttribute("data-hitokoto-fallback-source") || "";
-		const cacheKey = "hitokoto_cache_" + encodeURIComponent(api);
 
-		function update(data: HitokotoData) {
+		const CACHE_KEY = "hitokoto_cache_" + encodeURIComponent(API);
+
+		function getCached() {
+			try {
+				const raw = sessionStorage.getItem(CACHE_KEY);
+				return raw ? JSON.parse(raw) : null;
+			} catch {
+				return null;
+			}
+		}
+
+		function setCached(data) {
+			try {
+				sessionStorage.setItem(CACHE_KEY, JSON.stringify(data));
+			} catch {}
+		}
+
+		// 单飞共享：is:inline 每实例各跑一份，双实例同时挂载会并发打两次 API。
+		// 按 API 分桶避免不同配置串数据；settled 后清除，轮转 refresh 仍各取新数据
+		window.__hitokotoFetch = window.__hitokotoFetch || {};
+		async function fetchHitokoto() {
+			if (!window.__hitokotoFetch[API]) {
+				window.__hitokotoFetch[API] = fetchHitokotoOnce().finally(() => {
+					delete window.__hitokotoFetch[API];
+				});
+			}
+			return window.__hitokotoFetch[API];
+		}
+
+		async function fetchHitokotoOnce() {
+			try {
+				const resp = await fetch(API, { signal: AbortSignal.timeout(5000) });
+				if (!resp.ok) throw new Error("Network response was not ok.");
+				const contentType = resp.headers.get("content-type") || "";
+				if (contentType.includes("application/json")) {
+					const data = await resp.json();
+					return {
+						content:
+							data.hitokoto ||
+							data.content ||
+							data.sentence ||
+							data.text ||
+							"",
+						author:
+							data.from || data.author || data.source || data.from_who || "",
+					};
+				}
+				const text = await resp.text();
+				return { content: text.trim(), author: "" };
+			} catch {
+				return { content: fallbackText, author: fallbackSource };
+			}
+		}
+
+		function update(data) {
 			textEl.textContent = data.content;
 			authorEl.textContent = data.author || "";
 			card.setAttribute("data-loading", "false");
@@ -245,26 +225,23 @@ const rotateMinutes = Math.max(1, Number(hk.rotateMinutes) || 5);
 		function refresh() {
 			card.setAttribute("data-loading", "true");
 			refreshBtn.setAttribute("data-spinning", "true");
-			return fetchHitokoto(api, fallbackText, fallbackSource).then((data) => {
-				writeCache(cacheKey, data);
+			return fetchHitokoto().then((data) => {
+				setCached(data);
 				update(data);
-				setTimeout(
-					() => refreshBtn.setAttribute("data-spinning", "false"),
-					400,
-				);
+				setTimeout(() => refreshBtn.setAttribute("data-spinning", "false"), 400);
 			});
 		}
 
 		refreshBtn.addEventListener("click", refresh);
 
 		// 优先缓存，无缓存才请求
-		const cached = readCache(cacheKey);
+		const cached = getCached();
 		if (cached) update(cached);
 		else refresh();
 
 		// 自动轮转（后台可配开关 + 间隔）：页面隐藏时暂停（省请求），回前台恢复；
 		// 请求进行中不重复触发。侧栏不在 swup 容器内，软导航不重建，计时持续生效
-		if (card.getAttribute("data-hitokoto-rotate") === "false") return;
+		const rotateEnabled = card.getAttribute("data-hitokoto-rotate") !== "false";
 		const rotateMinutesRaw = Number(
 			card.getAttribute("data-hitokoto-rotate-minutes"),
 		);
@@ -272,17 +249,17 @@ const rotateMinutes = Math.max(1, Number(hk.rotateMinutes) || 5);
 			Number.isFinite(rotateMinutesRaw) && rotateMinutesRaw >= 1
 				? rotateMinutesRaw
 				: 5;
-		let timer: ReturnType<typeof setInterval> | null = null;
-		let rotating = false;
+		let timer = null;
+		let inFlight = false;
 		function rotate() {
-			if (rotating) return;
-			rotating = true;
+			if (inFlight) return;
+			inFlight = true;
 			refresh().finally(() => {
-				rotating = false;
+				inFlight = false;
 			});
 		}
 		function startRotate() {
-			if (timer) return;
+			if (!rotateEnabled || timer) return;
 			timer = setInterval(rotate, rotateMinutes * 60 * 1000);
 		}
 		function stopRotate() {
@@ -291,20 +268,12 @@ const rotateMinutes = Math.max(1, Number(hk.rotateMinutes) || 5);
 				timer = null;
 			}
 		}
-		startRotate();
-		document.addEventListener("visibilitychange", () => {
-			if (document.hidden) stopRotate();
-			else startRotate();
-		});
-	}
-
-	function setupAllCards() {
-		for (const card of document.querySelectorAll<HitokotoCard>(CARD_SELECTOR)) {
-			setupCard(card);
+		if (rotateEnabled) {
+			startRotate();
+			document.addEventListener("visibilitychange", () => {
+				if (document.hidden) stopRotate();
+				else startRotate();
+			});
 		}
-	}
-
-	setupAllCards();
-	// 软导航后若侧栏被重建，新实例由这里接管（已初始化的卡片就地跳过）
-	document.addEventListener("astro:page-load", setupAllCards);
+	})();
 </script>
