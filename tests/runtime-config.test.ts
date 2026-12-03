@@ -10,6 +10,10 @@ import {
 import { describe, expect, it } from "vitest";
 import { mergeSettings } from "../server/settings/merge";
 import { SETTING_GROUPS } from "../server/settings/service";
+import {
+	SETTINGS_NODE_ID,
+	writeClientData,
+} from "../shared/config/runtime/client-data";
 import { settingsDefaults } from "../shared/config/settings-defaults";
 
 // 真实运行时输入：middleware 恒传 merge(defaults, D1) 结果，空对象不是合法输入
@@ -255,11 +259,10 @@ describe("runtime.getSiteConfig.post 文章底部区块开关", () => {
 	});
 });
 
-describe("resolveClientNavbarMode 客户端解析（window.__FIREFLY_SETTINGS__）", () => {
+describe("resolveClientNavbarMode 客户端解析（内联数据节点）", () => {
+	// 客户端设置只有一条读路径：shared/config/runtime/client-data 的缓存/节点
 	const stubWindow = (settings: unknown) => {
-		(globalThis as { window?: unknown }).window = {
-			__FIREFLY_SETTINGS__: settings,
-		};
+		writeClientData(SETTINGS_NODE_ID, settings);
 	};
 
 	it("后台设置 dynamic 时客户端解析为 dynamic（非静态 fixed）", async () => {

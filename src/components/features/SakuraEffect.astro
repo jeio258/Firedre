@@ -3,6 +3,7 @@
 ---
 
 <script>
+import { readClientData, SETTINGS_NODE_ID } from "@shared/config/runtime/client-data";
 	import { sakuraConfig } from "@/config";
 	import type { SakuraConfig } from "@/types/effectsConfig";
 	import type {
@@ -474,7 +475,7 @@
 		}
 		window.sakuraInitialized = true;
 
-		const fireflySettings = (window as unknown as { __FIREFLY_SETTINGS__?: { effects?: Record<string, unknown> } }).__FIREFLY_SETTINGS__;
+		const fireflySettings = readClientData<{ effects?: Record<string, unknown> }>(SETTINGS_NODE_ID);
 		const settingsSakura = fireflySettings?.effects?.sakura as boolean | undefined;
 		const storedEnabled = localStorage.getItem("sakuraEnabled");
 		const isEnabled =

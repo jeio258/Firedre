@@ -1,5 +1,6 @@
 // 客户端 window 设置视图
 
+import { readClientData, SETTINGS_NODE_ID } from "./client-data";
 import { getExpressiveCodeConfig } from "./content";
 import type { SettingsLike } from "./helpers";
 import { getNavbarConfig } from "./layout";
@@ -7,9 +8,7 @@ import { getSiteConfig } from "./site";
 import { getEffectsConfig, getPanelConfig, getWallpaperConfig } from "./theme";
 
 function windowSettings(): SettingsLike {
-	if (typeof window === "undefined") return {};
-	return ((window as unknown as { __FIREFLY_SETTINGS__?: SettingsLike })
-		.__FIREFLY_SETTINGS__ ?? {}) as SettingsLike;
+	return (readClientData<SettingsLike>(SETTINGS_NODE_ID) ?? {}) as SettingsLike;
 }
 
 export function getSiteConfigFromWindow() {

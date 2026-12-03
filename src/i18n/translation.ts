@@ -1,3 +1,7 @@
+import {
+	I18N_NODE_ID,
+	readClientData,
+} from "@shared/config/runtime/client-data";
 import { settingsDefaults } from "@shared/config/settings-defaults";
 import type I18nKey from "./i18nKey";
 
@@ -9,24 +13,13 @@ type LangMap = Record<string, Translation>;
 
 const DEFAULT_LANG = "en";
 
-declare global {
-	interface Window {
-		// Layout 注入的是当前语言的「键→文案」表（单语言全量，非语言映射）
-		__FIREDRE_I18N__?: Translation;
-	}
-}
-
 // 客户端：使用 Layout 注入的当前语言表（六语言全量不进 bundle）；
 // 服务端/Node（SSR、测试）：动态加载全部语言。
 const maps: LangMap = await (async () => {
 	if (typeof window !== "undefined") {
-		// 词典由 Layout 内联注入。defer 经典脚本与 module 脚本在规范中属不同执行队列，
-		// 无先后保证（island 可能先执行）→ 有界等待词典到位，避免水合期读到空表而抛错。
-		let injected = window.__FIREDRE_I18N__;
-		for (let i = 0; !injected && i < 60; i++) {
-			await new Promise((r) => setTimeout(r, 25));
-			injected = window.__FIREDRE_I18N__;
-		}
+		// 词典是 <head> 里的 application/json 节点，module 脚本在其后执行，读取必命中；
+		// 不再轮询等待（原来的 60×25ms 等待循环已删）。
+		const injected = readClientData<Translation>(I18N_NODE_ID);
 		if (injected) {
 			return Object.fromEntries(
 				[
@@ -72,9 +65,11 @@ const maps: LangMap = await (async () => {
 })();
 
 export function getTranslation(lang: string): Translation {
-	// 浏览器分支：等待超时后仍可能为空表 → 回退到当前注入表，保证调用方永不拿到 undefined
+	// 浏览器分支读同一节点：读不到时返回空表，保证调用方永不拿到 undefined
 	const injected =
-		typeof window !== "undefined" ? window.__FIREDRE_I18N__ : undefined;
+		typeof window !== "undefined"
+			? readClientData<Translation>(I18N_NODE_ID)
+			: undefined;
 	return (
 		maps[lang.toLowerCase()] ||
 		maps[DEFAULT_LANG] ||

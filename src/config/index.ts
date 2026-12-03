@@ -1,6 +1,7 @@
 // 配置桶：值导出全部由运行时 getter 以 defaults 单一源派生，消费方 import 路径不变
 // 已裁剪零读取方导出——运行期消费统一走 getXxxConfig；
 // 若某导出确需保留静态读取，须在 scripts/config-static-guard.mjs 基线中说明。
+
 import {
 	defaultsLocals,
 	getAnalyticsConfig,
@@ -18,6 +19,10 @@ import {
 	getSponsorConfig,
 	getWallpaperConfig,
 } from "@shared/config/runtime";
+import {
+	clientDataVersion,
+	SETTINGS_NODE_ID,
+} from "@shared/config/runtime/client-data";
 
 export const siteConfig = getSiteConfig(defaultsLocals);
 export const sidebarLayoutConfig = getSidebarConfig(defaultsLocals);
@@ -59,16 +64,15 @@ export function resolveNavbarMode(navbar: {
 	return navbar.stickyNavbar === false ? "static" : "fixed";
 }
 
-let cachedSettingsSrc: unknown = null;
+let cachedSettingsSrc: number | null = null;
 let clientNavbarMode: NavbarMode | null = null;
 
-/** 客户端导航栏模式：后台运行时设置（window.__FIREFLY_SETTINGS__）优先，静态配置兜底。
- *  settings-live 更新注入对象后（对象身份变化）自动重解析，实现设置变更实时生效 */
+/** 客户端导航栏模式：后台运行时设置（内联数据节点）优先，静态配置兜底。
+ *  设置变更时节点代数递增，此处据此重解析，实现设置变更实时生效 */
 export function resolveClientNavbarMode(): NavbarMode {
-	const src = (window as { __FIREFLY_SETTINGS__?: unknown })
-		.__FIREFLY_SETTINGS__;
-	if (clientNavbarMode === null || src !== cachedSettingsSrc) {
-		cachedSettingsSrc = src;
+	const version = clientDataVersion(SETTINGS_NODE_ID);
+	if (clientNavbarMode === null || version !== cachedSettingsSrc) {
+		cachedSettingsSrc = version;
 		clientNavbarMode = resolveNavbarMode(getNavbarConfigFromWindow());
 	}
 	return clientNavbarMode;

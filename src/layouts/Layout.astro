@@ -349,7 +349,7 @@ const seoAuthorName =
 
     {/* i18n 词典内联：外置端点需额外一次请求（实测 0.82–1.07s / 12.6KB），
         内联后无需网络往返，且保证 island 水合前词典就绪（消除执行顺序竞态） */}
-    <script is:inline set:html={`window.__FIREDRE_I18N__ = ${serializeInlineJson(currentI18n)};`} />
+    <script is:inline type="application/json" id="firedre-i18n" set:html={serializeInlineJson(currentI18n)} />
     {allPostMeta.length > 0 && (
       <script is:inline set:html={`window.__allPostMetaCache = ${serializeInlineJson(allPostMeta)};`} />
     )}
@@ -590,10 +590,7 @@ const seoAuthorName =
       <MusicPlayerView />
     )}
 
-    <script is:inline define:vars={{ fireflySettings: toClientSettings(settings) }}>
-      // 后台站点设置注入客户端（樱花等客户端组件的开关/参数读取）
-      window.__FIREFLY_SETTINGS__ = fireflySettings;
-    </script>
+    <script is:inline type="application/json" id="firedre-settings" set:html={serializeInlineJson(toClientSettings(settings))} />
     {settings.effects?.sakura !== false && <SakuraEffect />}
 
     {settings.effects?.waves !== false && <WavesEffect />}
