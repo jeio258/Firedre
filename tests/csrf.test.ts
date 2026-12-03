@@ -63,6 +63,49 @@ describe("isSameOriginRequest 写方法 + Origin", () => {
 	});
 });
 
+describe("isSameOriginRequest 反向代理 / CDN 改写 Host", () => {
+	// 直接用对象模拟：Host 是 fetch 规范里的受限头，new Request 无法设置
+	const raw = (headers: Record<string, string>, url = URL_UNDER_TEST) =>
+		({
+			method: "POST",
+			url,
+			headers: new Headers(headers),
+		}) as unknown as Request;
+
+	it("浏览器声明同源时放行（即使 request.url 已被改写到内部域名）", () => {
+		expect(
+			isSameOriginRequest(
+				raw(
+					{ Origin: "https://site.test", "Sec-Fetch-Site": "same-origin" },
+					"https://internal.pages.dev/api/likes/",
+				),
+			),
+		).toBe(true);
+	});
+
+	it("Host 头保留公网域名时按 Host 判同源", () => {
+		expect(
+			isSameOriginRequest(
+				raw(
+					{ Origin: "https://site.test", Host: "site.test" },
+					"https://internal.pages.dev/api/likes/",
+				),
+			),
+		).toBe(true);
+	});
+
+	it("Host 与 Origin 都不同且无同源声明 → 仍拒绝", () => {
+		expect(
+			isSameOriginRequest(
+				raw(
+					{ Origin: "https://evil.test", Host: "site.test" },
+					"https://internal.pages.dev/api/likes/",
+				),
+			),
+		).toBe(false);
+	});
+});
+
 describe("isSameOriginRequest 无可用 Origin", () => {
 	it("Origin: null（沙箱 iframe）跨站时拒绝", () => {
 		expect(

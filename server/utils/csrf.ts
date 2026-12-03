@@ -15,17 +15,26 @@ export function isSameOriginRequest(request: Request): boolean {
 	const method = request.method.toUpperCase();
 	if (SAFE_METHODS.has(method)) return true;
 
+	// 浏览器声明同源即放行：该头由浏览器写入、脚本无法伪造；
+	// 且反向代理/CDN 改写 Host 时，request.url 的 origin 会与本域不一致，
+	// 仅按 request.url 比较会把正常的同源写请求误判为跨站。
+	const site = request.headers.get("Sec-Fetch-Site");
+	if (site === "same-origin") return true;
+
 	const origin = request.headers.get("Origin");
 	if (origin && origin !== "null") {
 		try {
-			return new URL(origin).origin === new URL(request.url).origin;
+			const originUrl = new URL(origin);
+			if (originUrl.origin === new URL(request.url).origin) return true;
+			// CDN 保留浏览器 Host 头时，Origin 的主机与之相等同样视为同源
+			const host = request.headers.get("host");
+			return Boolean(host) && originUrl.host === host;
 		} catch {
 			return false;
 		}
 	}
 
-	const site = request.headers.get("Sec-Fetch-Site");
-	if (site && site !== "same-origin" && site !== "none") return false;
+	if (site && site !== "none") return false;
 
 	return true;
 }
