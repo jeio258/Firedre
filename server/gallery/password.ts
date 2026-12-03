@@ -163,7 +163,7 @@ export async function setAlbumPassword(
 		await env.DB.prepare("DELETE FROM album_passwords WHERE album_slug = ?")
 			.bind(slug)
 			.run();
-		await bumpContentVersion(env);
+		await bumpContentVersion(env, ["gallery"]);
 		return;
 	}
 	const stored = await encryptPassword(env, trimmed);
@@ -180,7 +180,7 @@ export async function setAlbumPassword(
 	)
 		.bind(slug, stored)
 		.run();
-	await bumpContentVersion(env);
+	await bumpContentVersion(env, ["gallery"]);
 }
 
 export async function deleteAlbumPassword(
@@ -191,5 +191,5 @@ export async function deleteAlbumPassword(
 	await env.DB.prepare("DELETE FROM album_passwords WHERE album_slug = ?")
 		.bind(slug)
 		.run();
-	await bumpContentVersion(env);
+	await bumpContentVersion(env, ["gallery"]);
 }

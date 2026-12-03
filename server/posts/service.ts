@@ -539,7 +539,7 @@ export async function upsertPost(
 
 	// 清除 WikiLink 缓存，确保后续请求获取最新数据
 	clearWikiLinkCache();
-	await bumpContentVersion(env);
+	await bumpContentVersion(env, ["post"]);
 
 	// 指针切换成功后才回收上一版对象：放最后一步，失败只留孤儿对象、不影响保存结果。
 	// put 之前不能删（D1 批量失败会丢正文）；r2_key !== r2Key 保证不误删当前正在使用的 key。
@@ -576,7 +576,7 @@ export async function deletePost(env: CloudflareEnv, slug: string) {
 
 	// 清除 WikiLink 缓存，确保后续请求获取最新数据
 	clearWikiLinkCache();
-	await bumpContentVersion(env);
+	await bumpContentVersion(env, ["post"]);
 
 	return true;
 }

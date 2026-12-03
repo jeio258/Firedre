@@ -97,8 +97,9 @@ const allTags = [...new Set(albums.flatMap((a) => a.tags || []))].sort();
       {albums.length > 0 ? (
         <>
           <div class="card-grid" style="--card-grid-min-width: 320px">
-            {albums.map((album) => (
+            {albums.map((album, index) => (
               <AlbumCard
+                index={index}
                 id={album.id}
                 name={album.name}
                 cover={album.cover}

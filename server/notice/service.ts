@@ -75,7 +75,7 @@ export async function upsertNotice(
   `)
 		.bind(NOTICE_ROW_ID, normalized.title, JSON.stringify(normalized.sections))
 		.run();
-	await bumpContentVersion(env);
+	await bumpContentVersion(env, ["notice"]);
 
 	const detail = await getNotice(env);
 	if (!detail) throw new UserError("保存公告栏失败");

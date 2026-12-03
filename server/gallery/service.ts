@@ -196,7 +196,7 @@ async function updateAlbumFrontmatter(
 			next as unknown as AlbumDetailFrontmatter,
 			d1.content,
 		);
-		await bumpContentVersion(env);
+		await bumpContentVersion(env, ["gallery"]);
 		return;
 	}
 
@@ -217,7 +217,7 @@ async function updateAlbumFrontmatter(
 		serializeFrontmatterBlock(next, content),
 		{ httpMetadata: { contentType: "text/markdown; charset=utf-8" } },
 	);
-	await bumpContentVersion(env);
+	await bumpContentVersion(env, ["gallery"]);
 }
 
 export async function setAlbumEncryptedFlag(
@@ -255,7 +255,7 @@ export async function upsertGalleryHub(env: CloudflareEnv, source: string) {
 		if (summary) albums.push(summary);
 	}
 
-	await bumpContentVersion(env);
+	await bumpContentVersion(env, ["gallery"]);
 	return {
 		r2Key: GALLERY_HUB_R2_KEY,
 		frontmatter: parsed.frontmatter,
@@ -336,7 +336,7 @@ export async function upsertGalleryAlbum(
 	// 创建相册：确保该相册进入前端/后台列表（自动追加到末尾）
 	await ensureAlbumInHub(env, slug);
 
-	await bumpContentVersion(env);
+	await bumpContentVersion(env, ["gallery"]);
 	return {
 		r2Key: galleryAlbumR2Key(slug),
 		slug,
@@ -377,7 +377,7 @@ export async function deleteGalleryAlbum(env: CloudflareEnv, slug: string) {
 		console.warn(`[gallery] 相册 ${slug} R2 对象清理失败（D1 已删除）`, e);
 	}
 
-	await bumpContentVersion(env);
+	await bumpContentVersion(env, ["gallery"]);
 
 	const hub = await getGalleryHub(env, { includeSource: true });
 	if (!hub?.source) return { slug, removedFromHub: false, removedFiles };
@@ -420,7 +420,7 @@ export async function setAlbumPhotos(
 	const d1 = await getAlbumFromD1(env, slug);
 	if (d1) {
 		await upsertAlbumToD1(env, slug, nextFrontmatter, d1.content);
-		await bumpContentVersion(env);
+		await bumpContentVersion(env, ["gallery"]);
 		return;
 	}
 
@@ -435,7 +435,7 @@ export async function setAlbumPhotos(
 	await env.BUCKET.put(galleryAlbumR2Key(slug), normalized, {
 		httpMetadata: { contentType: "text/markdown; charset=utf-8" },
 	});
-	await bumpContentVersion(env);
+	await bumpContentVersion(env, ["gallery"]);
 }
 
 export async function getAlbumWebDavConfigFromR2(

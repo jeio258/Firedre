@@ -1,4 +1,11 @@
+import {
+	allDomainsCacheVersion,
+	CACHE_DOMAINS,
+	type CacheDomain,
+	type CacheVersions,
+} from "../../src/lib/htmlCacheKey";
 import type { CloudflareEnv } from "../../types/env";
+import { runDbBatch } from "../utils/dbBatch";
 
 export const SETTING_GROUPS = [
 	"basic",
@@ -55,61 +62,82 @@ async function readAllFromD1(env: CloudflareEnv): Promise<SettingsMap> {
 	return out;
 }
 
-const VERSION_KEY = "__firedre_settings_version";
+// 每域一行版本号；前缀 __firedre_ 已被 readAllFromD1 跳过，不会混进设置分组
+const VERSION_KEY_PREFIX = "__firedre_version_";
+const BUMP_VERSION_SQL = `
+	INSERT INTO site_settings (key, value, updated_at)
+	VALUES (?, '1', datetime('now'))
+	ON CONFLICT(key) DO UPDATE SET
+		value = CAST(value AS INTEGER) + 1,
+		updated_at = datetime('now')
+`;
 const VERSION_CACHE_TTL_MS = 3000;
 const versionCacheScope = globalThis as {
-	__FIREDRE_VER_CACHE__?: { value: string; at: number };
+	__FIREDRE_VER_CACHE__?: { value: CacheVersions; at: number };
 };
 
-export async function getSettingsVersion(env: CloudflareEnv): Promise<string> {
+function emptyVersions(): CacheVersions {
+	const out = {} as CacheVersions;
+	for (const domain of CACHE_DOMAINS) out[domain] = "0";
+	return out;
+}
+
+async function readVersions(env: CloudflareEnv): Promise<CacheVersions> {
+	const out = emptyVersions();
 	try {
-		const row = await env.DB.prepare(
-			"SELECT value FROM site_settings WHERE key = ?",
-		)
-			.bind(VERSION_KEY)
-			.first<{ value: string }>();
-		return row?.value || "0";
+		const { results } = await env.DB.prepare(
+			`SELECT key, value FROM site_settings WHERE key GLOB '${VERSION_KEY_PREFIX}*'`,
+		).all<{ key: string; value: string }>();
+		for (const row of results ?? []) {
+			const domain = row.key.slice(VERSION_KEY_PREFIX.length) as CacheDomain;
+			if (row.value && CACHE_DOMAINS.includes(domain)) out[domain] = row.value;
+		}
 	} catch (e) {
-		console.warn("[settings] 配置版本读取失败", e);
+		// 首次访问建表前或 D1 故障：全 0 版本，等价于弱缓存失效（TTL 兜底）
+		console.warn("[settings] 内容版本读取失败", e);
 	}
-	return "0";
+	return out;
+}
+
+export async function getContentVersionsCached(
+	env: CloudflareEnv,
+): Promise<CacheVersions> {
+	const cached = versionCacheScope.__FIREDRE_VER_CACHE__;
+	if (cached && Date.now() - cached.at < VERSION_CACHE_TTL_MS)
+		return cached.value;
+	const value = await readVersions(env);
+	versionCacheScope.__FIREDRE_VER_CACHE__ = { value, at: Date.now() };
+	return value;
+}
+
+/** 整站版本（任一域变更即变）：整站级缓存（API JSON / sitemap / 渲染缓存）的失效依据。 */
+export async function getSettingsVersion(env: CloudflareEnv): Promise<string> {
+	return allDomainsCacheVersion(await readVersions(env));
 }
 
 export async function getSettingsVersionCached(
 	env: CloudflareEnv,
 ): Promise<string> {
-	const cached = versionCacheScope.__FIREDRE_VER_CACHE__;
-	if (cached && Date.now() - cached.at < VERSION_CACHE_TTL_MS)
-		return cached.value;
-	const value = await getSettingsVersion(env);
-	versionCacheScope.__FIREDRE_VER_CACHE__ = { value, at: Date.now() };
-	return value;
+	return allDomainsCacheVersion(await getContentVersionsCached(env));
 }
 
-async function bumpSettingsVersion(env: CloudflareEnv): Promise<void> {
+/**
+ * 内容版本递增。domains 省略 = 全部域失效（用于跨域写入或页面归属不明的表）。
+ * 递增失败只影响前台缓存失效的即时性（延迟到下一次成功 bump 或 TTL 兜底），
+ * 不得让已成功的主写返回失败：无幂等键的创建接口重试会产生重复行。
+ * 失败时版本号未变，isolate 版本缓存保持有效，故不清空。
+ */
+export async function bumpContentVersion(
+	env: CloudflareEnv,
+	domains: readonly CacheDomain[] = CACHE_DOMAINS,
+): Promise<void> {
 	try {
-		await env.DB.prepare(`
-			INSERT INTO site_settings (key, value, updated_at)
-			VALUES (?, '1', datetime('now'))
-			ON CONFLICT(key) DO UPDATE SET
-				value = CAST(value AS INTEGER) + 1,
-				updated_at = datetime('now')
-		`)
-			.bind(VERSION_KEY)
-			.run();
-	} catch (e) {
-		// 失败向上传递，由 bumpContentVersion 统一降级（主写已成功，不应返回失败）
-		console.warn("[settings] 配置版本自增失败", e);
-		throw e;
-	}
-}
-
-export async function bumpContentVersion(env: CloudflareEnv): Promise<void> {
-	// 版本递增失败只影响前台缓存失效的即时性（延迟到下一次成功 bump 或 TTL 兜底），
-	// 不得让已成功的主写返回失败：无幂等键的创建接口重试会产生重复行。
-	// 失败时版本号未变，isolate 版本缓存保持有效，故不清空。
-	try {
-		await bumpSettingsVersion(env);
+		await runDbBatch(
+			env.DB,
+			domains.map((domain) =>
+				env.DB.prepare(BUMP_VERSION_SQL).bind(`${VERSION_KEY_PREFIX}${domain}`),
+			),
+		);
 		versionCacheScope.__FIREDRE_VER_CACHE__ = undefined;
 	} catch (e) {
 		console.warn(
@@ -186,7 +214,7 @@ export async function saveSettingsGroups(
 		}
 	}
 
-	await bumpContentVersion(env);
+	await bumpContentVersion(env, ["settings"]);
 }
 
 export async function saveSettingsGroup(

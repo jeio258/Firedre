@@ -9,19 +9,38 @@ import {
 } from "@server/utils/isolateCache";
 import { setPlantumlRuntimeConfig } from "@shared/config/plantumlRuntime";
 import { getPlantumlConfig } from "@shared/config/runtime";
-import { buildHtmlCacheKey } from "./lib/htmlCacheKey";
+import {
+	allDomainsCacheVersion,
+	buildHtmlCacheKey,
+	type CacheVersions,
+	formatCacheVersion,
+	pageCacheDomains,
+} from "./lib/htmlCacheKey";
 
 export interface SettingsLocals {
 	settings: import("@server/settings/service").SettingsView;
 	settingsVersion?: string;
 }
 
-// HTML 边缘缓存：s-maxage=60 让 CDN 短暂缓存降 TTFB；
+// HTML 边缘缓存：s-maxage=900（15 分钟）让 CDN 命中免掉整条 SSR 的 D1 串行读取；
 // 不使用 stale-while-revalidate —— 旧 HTML 引用已随部署消失的哈希资产会导致
-// 白屏（404.html 按 MIME 拒绝执行），陈旧窗口保持 60s，配合自愈重载
-const HTML_CACHE_CONTROL = "public, max-age=0, s-maxage=180";
+// 白屏（404.html 按 MIME 拒绝执行），陈旧窗口靠内容写入换键 + 900s TTL 封顶
+const HTML_CACHE_CONTROL = "public, max-age=0, s-maxage=900";
 // CF 专用：指示 Cloudflare 边缘按此 TTL 缓存本响应（Pages 默认不缓存 HTML，需此头 + 站点缓存规则配合）
-const HTML_CDN_CACHE_CONTROL = "public, max-age=180";
+const HTML_CDN_CACHE_CONTROL = "public, max-age=900";
+
+// 渲染耗时拆分：d1 = 版本/设置读取 + ensureSchema，render = Astro 渲染 + 下游 D1
+interface RequestTimings {
+	d1: number;
+	render: number;
+}
+
+function applyServerTiming(headers: Headers, timings: RequestTimings): void {
+	headers.set(
+		"Server-Timing",
+		`d1;dur=${timings.d1.toFixed(1)}, render;dur=${timings.render.toFixed(1)}`,
+	);
+}
 
 // 安全响应头对缓存命中与渲染路径统一生效
 function applySecurityHeaders(headers: Headers) {
@@ -99,17 +118,26 @@ export const onRequest = defineMiddleware(async (context, next) => {
 
 	let htmlCacheKey = "";
 	let settingsVersion = "";
+	// 首次版本读取失败（D1 故障）时为 null：不做边缘缓存，等价于直接 SSR
+	let contentVersions: CacheVersions | null = null;
+	const timings: RequestTimings = { d1: 0, render: 0 };
 	if (isHtmlPage) {
 		try {
-			const { getSettingsVersionCached } = await import(
+			const { getContentVersionsCached } = await import(
 				"@server/settings/service"
 			);
 			const { cfEnv } = await import("./lib/api");
-			settingsVersion = await getSettingsVersionCached(cfEnv);
+			const versionStart = performance.now();
+			contentVersions = await getContentVersionsCached(cfEnv);
+			timings.d1 += performance.now() - versionStart;
+			settingsVersion = allDomainsCacheVersion(contentVersions);
 
-			// HTML 页按 path 渲染（query 与渲染无关）→ 键仅含 pathname + 版本；
-			// 详见 src/lib/htmlCacheKey.ts（跟踪参数不再导致缓存 miss）
-			htmlCacheKey = buildHtmlCacheKey(url, settingsVersion);
+			// HTML 页按 path 渲染（query 与渲染无关）→ 键仅含 pathname + 该页依赖域的版本；
+			// 详见 src/lib/htmlCacheKey.ts（跟踪参数不再导致缓存 miss，各域独立换键）
+			htmlCacheKey = buildHtmlCacheKey(
+				url,
+				formatCacheVersion(pageCacheDomains(url.pathname), contentVersions),
+			);
 			const cached = await caches.default.match(htmlCacheKey);
 			if (cached) {
 				const headers = new Headers({
@@ -120,6 +148,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
 					"X-Firedre-Cache": "CACHE-HIT",
 				});
 				applySecurityHeaders(headers);
+				applyServerTiming(headers, timings);
 				return new Response(await cached.text(), { headers });
 			}
 		} catch {
@@ -136,6 +165,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
 		/^\/api\/(bilibili|mal|vndb\/ulist)\b/.test(url.pathname);
 
 	if (needsSiteSettings) {
+		const d1Start = performance.now();
 		try {
 			const [{ getAllSettings, SETTING_GROUPS }, { settingsDefaults }] =
 				await Promise.all([
@@ -167,17 +197,18 @@ export const onRequest = defineMiddleware(async (context, next) => {
 					}
 				})();
 			}
-			// getAllSettings isolate 级缓存：以设置版本为键（任何设置写入都会自增版本号），
+			// getAllSettings isolate 级缓存：以 settings 域版本为键（设置写入自增该域版本），
 			// 命中时省去每 cache-miss 请求的全表 D1 读；TTL 兜底覆盖直改 D1 不 bump 版本的场景
+			const settingsCacheVersion = contentVersions?.settings ?? "";
 			let groups: Record<string, Record<string, unknown>>;
 			const cachedGroups = readIsolateCache<
 				Record<string, Record<string, unknown>>
-			>("middleware.settings", settingsVersion);
+			>("middleware.settings", settingsCacheVersion);
 			if (cachedGroups) {
 				groups = cachedGroups;
 			} else {
 				groups = await getAllSettings(cfEnv);
-				writeIsolateCache("middleware.settings", settingsVersion, groups);
+				writeIsolateCache("middleware.settings", settingsCacheVersion, groups);
 			}
 			const { mergeSettings } = await import("@server/settings/merge");
 
@@ -224,12 +255,16 @@ export const onRequest = defineMiddleware(async (context, next) => {
 				);
 				(context.locals as unknown as SettingsLocals).settings = {};
 			}
+		} finally {
+			timings.d1 += performance.now() - d1Start;
 		}
 	}
 
 	setPlantumlRuntimeConfig(getPlantumlConfig(context.locals));
 
+	const renderStart = performance.now();
 	let response = await next();
+	timings.render = performance.now() - renderStart;
 
 	// 安全响应头对所有 HTTP 方法生效（含 API 写操作的响应）
 	applySecurityHeaders(response.headers);
@@ -291,5 +326,11 @@ export const onRequest = defineMiddleware(async (context, next) => {
 			} catch {}
 		}
 	}
+
+	// 仅 HTML 响应暴露拆分耗时（API/资源响应无需）
+	if ((response.headers.get("content-type") || "").includes("text/html")) {
+		applyServerTiming(response.headers, timings);
+	}
+
 	return response;
 });

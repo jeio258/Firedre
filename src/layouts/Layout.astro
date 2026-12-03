@@ -356,7 +356,6 @@ const seoAuthorName =
     <script
       is:inline
       define:vars={{
-        PAGE_WIDTH,
         configHue,
         settingsVersion: (Astro.locals as { settingsVersion?: string }).settingsVersion ?? "",
         defaultMode: settings.defaultMode || (settings?.["themeColor"] ?? siteConfig.themeColor).defaultMode || "light",
@@ -365,7 +364,6 @@ const seoAuthorName =
           (settings?.["panel"] ?? displaySettingsConfig).wallpaperModeSwitchable,
         darkTheme: getExpressiveCodeConfig({ settings }).darkTheme,
         lightTheme: getExpressiveCodeConfig({ settings }).lightTheme,
-        baseUrl: import.meta.env.BASE_URL,
         cardTransparentOpacity: ((settings?.["theme"])?.["overlayCardOpacity"] ?? settings?.["theme"]?.["overlay"]?.cardOpacity ?? backgroundWallpaper.overlay?.cardOpacity) ?? 0.6,
         cardRadius: (settings?.["cardRadius"] ?? siteConfig.card?.radius) ?? 1,
       }}
@@ -607,14 +605,17 @@ const seoAuthorName =
       // src/pages，此处补齐优先级）。内联脚本紧跟 <slot />，在首次布局/懒加载
       // 判定前执行；只改加载时机与优先级，渲染结果不变。swup 软导航经
       // astro:page-load 重跑，幂等。
-      (function promotePostCover() {
-        var img = document.querySelector('#post-cover img[data-cover-img]');
-        if (img) {
-          img.removeAttribute('loading');
-          img.setAttribute('fetchpriority', 'high');
+      (function () {
+        function promotePostCover() {
+          var img = document.querySelector('#post-cover img[data-cover-img]');
+          if (img) {
+            img.removeAttribute('loading');
+            img.setAttribute('fetchpriority', 'high');
+          }
         }
+        promotePostCover();
+        document.addEventListener('astro:page-load', promotePostCover);
       })();
-      document.addEventListener('astro:page-load', promotePostCover);
     </script>
     <FancyboxManager />
 
