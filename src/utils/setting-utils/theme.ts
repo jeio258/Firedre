@@ -70,62 +70,93 @@ export function setHue(hue: number): void {
 	}
 	// hueSource=user 标记：只有用户真的动过色相才有本地偏好；无标记的存量值会在
 	// Layout 的预渲染脚本里被清除并回落云端配置
-	localStorage.setItem("hue", String(hue));
-	localStorage.setItem("hueSource", "user");
-	const r = document.querySelector(":root") as HTMLElement;
-	if (!r) {
-		return;
-	}
-	r.style.setProperty("--hue", String(hue));
+	applyTheme(getStoredTheme(), {
+		...getExpressiveThemeOptions(),
+		hue,
+		persistHue: true,
+	});
 }
 
-export function applyThemeToDocument(theme: LIGHT_DARK_MODE): void {
-	if (typeof document === "undefined") {
+export interface ApplyThemeOptions {
+	darkTheme?: string;
+	lightTheme?: string;
+	hue?: number | string;
+	persistHue?: boolean;
+	// swup 只校正代码主题，保留原有「不主动改 dark class」的行为
+	syncDarkClass?: boolean;
+}
+
+function getExpressiveThemeOptions(): Pick<
+	ApplyThemeOptions,
+	"darkTheme" | "lightTheme"
+> {
+	const expressiveCode = getExpressiveCodeConfigFromWindow();
+	return {
+		darkTheme: expressiveCode.darkTheme,
+		lightTheme: expressiveCode.lightTheme,
+	};
+}
+
+// 主题唯一写入点：dark class / data-theme / --hue。
+// 函数体自包含（不引用模块级变量），供 Layout 的 is:inline 脚本 toString 注入。
+export function applyTheme(
+	theme: LIGHT_DARK_MODE,
+	options?: ApplyThemeOptions,
+): void {
+	if (typeof document === "undefined" || !document.documentElement) {
 		return;
 	}
 
-	const resolvedTheme = resolveTheme(theme);
+	const root = document.documentElement;
+	const opts = options ?? {};
+	const currentIsDark = root.classList.contains("dark");
 
-	const currentIsDark = document.documentElement.classList.contains("dark");
-	const currentTheme = document.documentElement.getAttribute("data-theme");
-
-	let targetIsDark = false;
-	switch (resolvedTheme) {
-		case LIGHT_MODE:
-			targetIsDark = false;
-			break;
-		case DARK_MODE:
-			targetIsDark = true;
-			break;
-		default:
-			// 处理默认情况，使用当前主题状态
-			targetIsDark = currentIsDark;
-			break;
+	let targetIsDark = currentIsDark;
+	if (theme === "dark") {
+		targetIsDark = true;
+	} else if (theme === "light") {
+		targetIsDark = false;
+	} else if (
+		theme === "system" &&
+		typeof window !== "undefined" &&
+		typeof window.matchMedia === "function"
+	) {
+		targetIsDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
 	}
 
+	const expectedTheme = targetIsDark ? opts.darkTheme : opts.lightTheme;
+	const currentTheme = root.getAttribute("data-theme");
 	const needsThemeChange = currentIsDark !== targetIsDark;
-	const expectedTheme = targetIsDark
-		? getExpressiveCodeConfigFromWindow().darkTheme
-		: getExpressiveCodeConfigFromWindow().lightTheme;
-	const needsCodeThemeUpdate = currentTheme !== expectedTheme;
+	const needsCodeThemeUpdate =
+		typeof expectedTheme === "string" && currentTheme !== expectedTheme;
 
-	// 如果既不需要主题切换也不需要代码主题更新，直接返回
-	if (!needsThemeChange && !needsCodeThemeUpdate) {
-		return;
-	}
-
-	// 批量 DOM 操作，减少重绘
-	if (needsThemeChange) {
+	if (opts.syncDarkClass !== false && needsThemeChange) {
 		if (targetIsDark) {
-			document.documentElement.classList.add("dark");
+			root.classList.add("dark");
 		} else {
-			document.documentElement.classList.remove("dark");
+			root.classList.remove("dark");
 		}
 	}
 
 	if (needsCodeThemeUpdate) {
-		document.documentElement.setAttribute("data-theme", expectedTheme);
+		root.setAttribute("data-theme", expectedTheme);
 	}
+
+	if (opts.hue !== undefined && opts.hue !== null) {
+		if (opts.persistHue) {
+			try {
+				localStorage.setItem("hue", String(opts.hue));
+				localStorage.setItem("hueSource", "user");
+			} catch {}
+		}
+		root.style.setProperty("--hue", String(opts.hue));
+	}
+}
+
+export const APPLY_THEME_INLINE_SCRIPT = `window.__firedreApplyTheme = ${applyTheme.toString()};`;
+
+export function applyThemeToDocument(theme: LIGHT_DARK_MODE): void {
+	applyTheme(theme, getExpressiveThemeOptions());
 }
 
 let systemThemeListener:
@@ -140,7 +171,7 @@ export function setTheme(theme: LIGHT_DARK_MODE): void {
 		return;
 	}
 
-	applyThemeToDocument(theme);
+	applyTheme(theme, getExpressiveThemeOptions());
 
 	localStorage.setItem("theme", theme);
 
@@ -172,16 +203,7 @@ function setupSystemThemeListener(): void {
 		}
 
 		// 直接应用系统主题，不使用过渡保护类以避免大量重绘
-		if (isDark) {
-			document.documentElement.classList.add("dark");
-		} else {
-			document.documentElement.classList.remove("dark");
-		}
-
-		const expressiveTheme = isDark
-			? getExpressiveCodeConfigFromWindow().darkTheme
-			: getExpressiveCodeConfigFromWindow().lightTheme;
-		document.documentElement.setAttribute("data-theme", expressiveTheme);
+		applyTheme(isDark ? DARK_MODE : LIGHT_MODE, getExpressiveThemeOptions());
 
 		// 触发自定义事件通知其他组件（仅在真正切换时触发）
 		window.dispatchEvent(new CustomEvent("theme-change"));

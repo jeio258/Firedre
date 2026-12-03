@@ -2,6 +2,7 @@
 import { getPostUrlBySlug } from "@shared/utils/url-utils";
 import PostCard from "@/components/layout/PostCard.astro";
 import { siteConfig } from "@/config";
+import { POST_LIST_LAYOUT_INLINE_SCRIPT } from "@/utils/post-list-layout";
 import type { PostForList } from "@/utils/post-types";
 
 // 运行时站点配置（后台可编辑；静态 config 为兜底）
@@ -64,6 +65,8 @@ const coverPositionClass =
   }
 </div>
 
+<script is:inline set:html={POST_LIST_LAYOUT_INLINE_SCRIPT} />
+
 <script is:inline define:vars={{ defaultLayout, mobileDefaultLayout, columnWidth }}>
   (function() {
     const savedLayout = localStorage.getItem('postListLayout');
@@ -72,30 +75,16 @@ const coverPositionClass =
     // 低于380px强制网格模式
     const effectiveLayout = window.innerWidth < 380 ? 'grid' : (savedLayout || effectiveDefault);
 
+    // 默认布局已由 SSR 渲染，仅访客偏好不同才同步，避免无意义的重排/闪变
     if (effectiveLayout !== defaultLayout) {
-      const container = document.getElementById('post-list-container');
-
-      if (container) {
-        // 禁用过渡动画
-        container.style.transition = 'none';
-
-        container.classList.remove('list-mode', 'grid-mode', 'post-grid-auto', 'flex', 'flex-col', 'gap-4', 'md:gap-4');
-
-        if (effectiveLayout === 'grid') {
-          container.classList.add('grid-mode', 'post-grid-auto');
-        } else {
-          container.classList.add('list-mode', 'flex', 'flex-col', 'gap-4', 'md:gap-4');
-        }
-
-        // 强制重排后恢复过渡动画
-        container.offsetHeight;
-        container.style.transition = '';
-      }
+      window.__firedreApplyPostListLayout(effectiveLayout, { initial: true });
     }
   })();
 </script>
 
 <script>
+  import { applyPostListLayout } from "@/utils/post-list-layout";
+
   // 动态布局切换脚本
   function initLayout() {
     const postListContainer = document.getElementById("post-list-container");
@@ -116,135 +105,7 @@ const coverPositionClass =
       currentLayout = "grid";
     }
 
-    updatePostListLayout(currentLayout);
-  }
-
-  function updatePostListLayout(layout: string) {
-    const postListContainer = document.getElementById("post-list-container");
-    if (!postListContainer) return;
-
-    const isCurrentGrid = postListContainer.classList.contains("grid-mode");
-    const isCurrentList = postListContainer.classList.contains("list-mode");
-    const currentLayout = isCurrentGrid ? "grid" : (isCurrentList ? "list" : null);
-
-    const masonryEnabled = postListContainer.getAttribute("data-masonry-enabled") === "true";
-
-    const applyClasses = () => {
-        postListContainer.classList.remove("list-mode", "grid-mode", "post-grid-auto");
-        if (layout === "grid") {
-            postListContainer.classList.add("grid-mode");
-            postListContainer.classList.remove("flex", "flex-col");
-            if (masonryEnabled) {
-                postListContainer.classList.remove("post-grid-auto");
-                applyMasonryLayout();
-            } else {
-                postListContainer.classList.add("post-grid-auto");
-                resetMasonryLayout();
-            }
-        } else {
-            postListContainer.classList.add("list-mode");
-            postListContainer.classList.add("flex", "flex-col", "gap-4", "md:gap-4");
-            postListContainer.classList.remove("post-grid-auto");
-            resetMasonryLayout();
-        }
-    };
-
-    if (!currentLayout) {
-        applyClasses();
-        return;
-    }
-
-    if (currentLayout === layout) {
-        if (layout === "grid" && masonryEnabled) {
-            applyMasonryLayout();
-        }
-        return;
-    }
-
-    postListContainer.classList.add("layout-switching");
-
-    setTimeout(() => {
-        applyClasses();
-
-        requestAnimationFrame(() => {
-            postListContainer.classList.remove("layout-switching");
-        });
-    }, 200);
-  }
-
-  function resetMasonryLayout() {
-    const container = document.getElementById("post-list-container");
-    if (!container) return;
-
-    container.style.height = "";
-    container.style.position = "";
-    container.style.display = "";
-
-    const items = container.querySelectorAll(".post-card-item");
-    items.forEach((item) => {
-      // @ts-ignore
-      item.style.position = "";
-      // @ts-ignore
-      item.style.top = "";
-      // @ts-ignore
-      item.style.left = "";
-      // @ts-ignore
-      item.style.width = "";
-    });
-  }
-
-  function applyMasonryLayout() {
-    const container = document.getElementById("post-list-container");
-    if (!container) return;
-
-    const masonryEnabled = container.getAttribute("data-masonry-enabled") === "true";
-    if (!masonryEnabled) return;
-
-    // 仅在 grid 模式下应用
-    if (!container.classList.contains("grid-mode")) return;
-
-    const items = Array.from(container.querySelectorAll(".post-card-item"));
-    if (items.length === 0) return;
-
-    const gap = 16;               
-    const columnWidth = parseInt(container.getAttribute("data-column-width") || "280");
-
-    container.style.position = "relative";
-    container.style.display = "block"; // 覆盖 grid display
-
-    // 使用 offsetWidth 避免 transform: scale 的影响
-    const containerWidth = container.offsetWidth;
-    // 根据容器宽度和最小列宽动态计算列数
-    const colCount = Math.max(1, Math.floor((containerWidth + gap) / (columnWidth + gap)));
-    const itemWidth = (containerWidth - (colCount - 1) * gap) / colCount;
-
-    const colHeights = new Array(colCount).fill(0);
-
-    items.forEach((item) => {
-      const colIndex = colHeights.indexOf(Math.min(...colHeights));
-
-      // @ts-ignore
-      item.style.position = "absolute";
-      // @ts-ignore
-      item.style.width = `${itemWidth}px`;
-      // @ts-ignore
-      item.style.setProperty('height', 'auto', 'important');
-
-      // @ts-ignore
-      const height = item.offsetHeight;
-
-      const top = colHeights[colIndex];
-      const left = colIndex * (itemWidth + gap);
-
-      // @ts-ignore
-      item.style.top = `${top}px`;
-      // @ts-ignore
-      item.style.left = `${left}px`;
-
-      colHeights[colIndex] += height + gap;
-    });
-
-    container.style.height = `${Math.max(...colHeights)}px`;
+    applyPostListLayout(currentLayout as "list" | "grid");
   }
 
   if (!window.__postPageInit) {
@@ -260,7 +121,7 @@ const coverPositionClass =
           // @ts-ignore
           if(img.complete) return;
           img.addEventListener('load', () => {
-              applyMasonryLayout();
+              applyPostListLayout("grid", { masonryOnly: true });
           });
       });
     });
@@ -270,15 +131,6 @@ const coverPositionClass =
       if (!document.hidden) {
         setTimeout(initLayout, 100);
       }
-    });
-
-    window.addEventListener("layoutChange", function (event) {
-      // @ts-ignore
-      const newLayout = event.detail.layout;
-      const postListContainer = document.getElementById("post-list-container");
-      if (!postListContainer) return;
-
-      updatePostListLayout(newLayout);
     });
 
     let resizeTimeout: any;
@@ -298,7 +150,7 @@ const coverPositionClass =
           // @ts-ignore
           if(img.complete) return;
           img.addEventListener('load', () => {
-              applyMasonryLayout();
+              applyPostListLayout("grid", { masonryOnly: true });
           });
       });
     });

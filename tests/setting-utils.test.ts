@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+	applyTheme,
 	getStoredBannerTitleEnabled,
 	getStoredCardBorderEnabled,
 	getStoredCardFollowThemeEnabled,
@@ -189,5 +190,21 @@ describe("number settings (overlay) localStorage contract", () => {
 		expect((globalThis as any).localStorage.getItem("overlayCardOpacity")).toBe(
 			"1",
 		);
+	});
+});
+
+describe("applyTheme 单一主题写入", () => {
+	it("写入 dark class、data-theme 与 --hue", () => {
+		const el = {
+			classList: { contains: () => false, add: vi.fn(), remove: vi.fn() },
+			getAttribute: () => null,
+			setAttribute: vi.fn(),
+			style: { setProperty: vi.fn() },
+		};
+		vi.stubGlobal("document", { documentElement: el });
+		applyTheme("dark", { darkTheme: "dk", lightTheme: "lt", hue: 200 });
+		expect(el.classList.add).toHaveBeenCalledWith("dark");
+		expect(el.setAttribute).toHaveBeenCalledWith("data-theme", "dk");
+		expect(el.style.setProperty).toHaveBeenCalledWith("--hue", "200");
 	});
 });

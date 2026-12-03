@@ -9,6 +9,7 @@ import {
 } from "@server/utils/isolateCache";
 import { setPlantumlRuntimeConfig } from "@shared/config/plantumlRuntime";
 import { getPlantumlConfig } from "@shared/config/runtime";
+import { resolvePageFlags } from "@shared/config/runtime/page-flags";
 import { buildHtmlCacheKey } from "./lib/htmlCacheKey";
 
 export interface SettingsLocals {
@@ -44,26 +45,9 @@ function applySecurityHeaders(headers: Headers) {
 
 // 页面开关派生：basic.pageXxx → pages 映射（正常路径与 D1 故障路径共用）
 function derivePages(merged: Record<string, unknown>): void {
-	const pageMap: Record<string, string> = {
-		pageFriends: "friends",
-		pageGuestbook: "guestbook",
-		pageDynamic: "dynamic",
-		pageGallery: "gallery",
-		pageBooknav: "booknav",
-		pageBilibili: "bilibili",
-		pageBangumi: "bangumi",
-		pageVndb: "vndb",
-		pageMal: "mal",
-		pageSponsor: "sponsor",
-	};
-	const basicGroup = (merged.basic ?? {}) as Record<string, unknown>;
-	const pagesOut: Record<string, unknown> = {};
-	for (const [k, v] of Object.entries(pageMap)) {
-		if (typeof basicGroup[k] === "boolean") pagesOut[v] = basicGroup[k];
-	}
 	merged.pages = {
 		...((merged.pages as Record<string, unknown>) ?? {}),
-		...pagesOut,
+		...resolvePageFlags(merged),
 	};
 }
 

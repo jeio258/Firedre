@@ -63,4 +63,37 @@ describe("settings-live 检查超时自愈", () => {
 		expect(second).toBe(true);
 		expect(calls).toBe(2);
 	});
+
+	it("重复执行只注册一次监听，并补一次版本检查", async () => {
+		const listenerCounts: Record<string, number> = {};
+		vi.stubGlobal("window", {});
+		vi.stubGlobal("document", {
+			documentElement: { getAttribute: () => "v1" },
+			addEventListener: (t: string) => {
+				listenerCounts[t] = (listenerCounts[t] ?? 0) + 1;
+			},
+			dispatchEvent: () => true,
+		});
+		const fetchMock = vi.fn(() =>
+			Promise.resolve(
+				new Response(JSON.stringify({ version: "v1", settings: {} }), {
+					status: 200,
+					headers: { "Content-Type": "application/json" },
+				}),
+			),
+		);
+		vi.stubGlobal("fetch", fetchMock);
+
+		vi.resetModules();
+		await import("../src/utils/settings-live");
+		expect(listenerCounts.visibilitychange).toBe(1);
+		expect(listenerCounts["astro:page-load"]).toBe(1);
+		expect(fetchMock).toHaveBeenCalledTimes(0);
+
+		vi.resetModules();
+		await import("../src/utils/settings-live");
+		expect(listenerCounts.visibilitychange).toBe(1);
+		expect(listenerCounts["astro:page-load"]).toBe(1);
+		expect(fetchMock).toHaveBeenCalledTimes(1);
+	});
 });

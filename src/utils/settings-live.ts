@@ -38,10 +38,24 @@ export async function checkSettingsChanged(
 }
 
 // 触发时机：标签页回到前台 / Swup 软导航完成（活跃浏览场景实时感知）
-document.addEventListener("visibilitychange", () => {
-	if (!document.hidden) void checkSettingsChanged();
-});
-// astro:page-load 由 Swup 集成在每次软导航后派发（活跃浏览场景实时感知）
-document.addEventListener("astro:page-load", () => {
-	void checkSettingsChanged();
-});
+// 模块可能被软导航重复执行：监听只注册一次，重复执行时立即补一次版本检查。
+type SettingsLiveWindow = Window & { __firedreSettingsLiveInit?: boolean };
+
+function setupSettingsLive(): void {
+	const w = window as SettingsLiveWindow;
+	if (w.__firedreSettingsLiveInit) {
+		void checkSettingsChanged();
+		return;
+	}
+	w.__firedreSettingsLiveInit = true;
+
+	document.addEventListener("visibilitychange", () => {
+		if (!document.hidden) void checkSettingsChanged();
+	});
+	// astro:page-load 由 Swup 集成在每次软导航后派发（活跃浏览场景实时感知）
+	document.addEventListener("astro:page-load", () => {
+		void checkSettingsChanged();
+	});
+}
+
+setupSettingsLive();

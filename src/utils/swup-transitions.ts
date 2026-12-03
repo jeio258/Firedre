@@ -21,6 +21,7 @@ import {
 } from "@/utils/grid-layout-utils";
 import { scrollFunction } from "@/utils/scroll-utils";
 import {
+	applyTheme,
 	getStoredTheme,
 	syncBannerHomeTextVisibility,
 	updateNavbarTransparency,
@@ -259,24 +260,13 @@ function registerSwupHooks(): void {
 			}, 600);
 		}
 
-		const storedTheme = getStoredTheme();
-		let isDark = false;
-
-		if (storedTheme === "system") {
-			isDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-		} else {
-			isDark = storedTheme === "dark";
-		}
-
-		const expectedTheme = isDark
-			? getExpressiveCodeConfigFromWindow().darkTheme
-			: getExpressiveCodeConfigFromWindow().lightTheme;
-		const currentTheme = document.documentElement.getAttribute("data-theme");
-
-		// 如果主题不匹配，静默更新（不触发事件，避免重新加载效果）
-		if (currentTheme !== expectedTheme) {
-			document.documentElement.setAttribute("data-theme", expectedTheme);
-		}
+		const expressiveCode = getExpressiveCodeConfigFromWindow();
+		// 主题不匹配时静默校正代码主题（syncDarkClass=false 保持原有不改 dark class 的行为）
+		applyTheme(getStoredTheme(), {
+			darkTheme: expressiveCode.darkTheme,
+			lightTheme: expressiveCode.lightTheme,
+			syncDarkClass: false,
+		});
 
 		// 检查当前页面是否为文章页面，如果是则触发自定义事件用于初始化评论系统
 		setTimeout(() => {

@@ -2,6 +2,7 @@
 import type { SiteConfig } from "../../../src/types/siteConfig";
 import { normalizeSiteUrl } from "../../utils/url-utils";
 import { bool, groupOf, num, settingsOf, str } from "./helpers";
+import { resolvePageFlags } from "./page-flags";
 
 export function getSiteConfig(locals: unknown): SiteConfig {
 	const s = settingsOf(locals);
@@ -34,18 +35,7 @@ export function getSiteConfig(locals: unknown): SiteConfig {
 				"system",
 			) as SiteConfig["themeColor"]["defaultMode"],
 		},
-		pages: {
-			friends: bool(s.pageFriends, true),
-			guestbook: bool(s.pageGuestbook, true),
-			dynamic: bool(s.pageDynamic, true),
-			gallery: bool(s.pageGallery, true),
-			booknav: bool(s.pageBooknav, true),
-			bilibili: bool(s.pageBilibili, true),
-			bangumi: bool(s.pageBangumi, false),
-			vndb: bool(s.pageVndb, false),
-			mal: bool(s.pageMal, true),
-			sponsor: bool(s.pageSponsor, true),
-		},
+		pages: resolvePageFlags(s),
 		foldArticle: bool(basic.foldArticle, true),
 		postListLayout: {
 			...(basic.postListLayout as SiteConfig["postListLayout"]),
