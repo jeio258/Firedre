@@ -89,3 +89,27 @@ describe("代理缓存头（P1-F3：命中还原 handler 的浏览器缓存语�
 		expect(hit.get("X-Firedre-Origin-Cache-Control")).toBeNull();
 	});
 });
+
+describe("代理限流（复用 checkMemoryRateLimit：30 次/60s 每 IP）", () => {
+	it("第 31 次同 IP 返回 429，不再执行 handler", async () => {
+		const ip = "203.0.113.9";
+		const req = () =>
+			new Request("https://example.com/api/bilibili?uid=300s", {
+				headers: { "CF-Connecting-IP": ip },
+			});
+		const url = new URL("https://example.com/api/bilibili?uid=300s");
+		let handlerCalls = 0;
+		const handler = async () => {
+			handlerCalls += 1;
+			return new Response("{}", { status: 200 });
+		};
+		for (let i = 0; i < 30; i++) {
+			const out = await withProxyGuard(req(), url, handler);
+			expect(out.status).toBe(200);
+		}
+		const blocked = await withProxyGuard(req(), url, handler);
+		expect(blocked.status).toBe(429);
+		expect(await blocked.text()).toContain("请求过于频繁");
+		expect(handlerCalls).toBe(30);
+	});
+});
