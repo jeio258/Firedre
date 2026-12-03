@@ -54,9 +54,14 @@ export const GET: APIRoute = async ({ params, request }) => {
 		}
 
 		if (segments.length === 0) {
+			// 后台会话过期时 mine=1 若退回公开列表，前端会把 200 当作“我的文章”展示，
+			// 无法区分未登录；显式 401 才能让后台跳登录。匿名读公开列表（无 mine）不受影响。
+			const mineParam = url.searchParams.get("mine") === "1";
+			if (mineParam && !actor) return unauthorized();
+
 			// mine=1：后台列表请求；非站长作者只见自己的文章（含草稿）。
 			// 无 mine 时保持公开语义——作者浏览前台列表不受归属过滤影响
-			const mine = url.searchParams.get("mine") === "1" && isAuthor;
+			const mine = mineParam && isAuthor;
 			const result = await listPosts(cfEnv, {
 				page: Number(url.searchParams.get("page") || 1),
 				pageSize: Number(url.searchParams.get("pageSize") || 100),
@@ -120,7 +125,7 @@ export const PUT: APIRoute = async ({ params, request }) => {
 	// 归属校验先于限流：越权请求不消耗写配额
 	const owner = await getPostOwner(cfEnv, slug);
 	if (owner && !actor.isAdmin && owner.author_id !== actor.user?.id)
-		return json({ error: "只能操作自己发布的文章" }, 403, "private");
+		return json({ message: "只能操作自己发布的文章" }, 403, "private");
 	if (!owner && !actor.ability.can("create", "Post")) return unauthorized();
 
 	// 写入操作限流：每分钟最多 10 次（D1 持久化，跨边缘节点一致）
@@ -159,7 +164,7 @@ export const DELETE: APIRoute = async ({ params, request }) => {
 
 	const owner = await getPostOwner(cfEnv, slug);
 	if (owner && !actor.isAdmin && owner.author_id !== actor.user?.id)
-		return json({ error: "只能操作自己发布的文章" }, 403, "private");
+		return json({ message: "只能操作自己发布的文章" }, 403, "private");
 
 	return withRateLimit(
 		cfEnv,
