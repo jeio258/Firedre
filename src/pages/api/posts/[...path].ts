@@ -5,9 +5,7 @@ import { redactPostSecrets } from "@server/posts/sanitize";
 import {
 	deletePost,
 	getPostBySlug,
-	getPostNeighbors,
 	getPostOwner,
-	getTaxonomyArchives,
 	getTaxonomyCategories,
 	getTaxonomyTags,
 	listPosts,
@@ -52,8 +50,6 @@ export const GET: APIRoute = async ({ params, request }) => {
 			if (kind === "categories")
 				return json({ categories: await getTaxonomyCategories(cfEnv) });
 			if (kind === "tags") return json({ tags: await getTaxonomyTags(cfEnv) });
-			if (kind === "archives")
-				return json({ months: await getTaxonomyArchives(cfEnv) });
 			return notFound();
 		}
 
@@ -82,21 +78,6 @@ export const GET: APIRoute = async ({ params, request }) => {
 				: 20;
 			const posts = await searchPosts(cfEnv, q, limit);
 			return json({ posts: isAdmin ? posts : posts.map(redactPostSecrets) });
-		}
-
-		if (segments[0] === "neighbors" && segments[1]) {
-			if (!isValidPostSlug(decodePostSlug(segments[1])))
-				return badRequest("文章 slug 格式无效");
-			const neighbors = await getPostNeighbors(cfEnv, segments[1]);
-			if (!isAdmin) {
-				neighbors.prev = neighbors.prev
-					? redactPostSecrets(neighbors.prev)
-					: null;
-				neighbors.next = neighbors.next
-					? redactPostSecrets(neighbors.next)
-					: null;
-			}
-			return json(neighbors, 200, "list");
 		}
 
 		const slug = segments[0];

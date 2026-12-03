@@ -13,7 +13,6 @@ import {
 	getGalleryHub,
 	setAlbumEncryptedFlag,
 	setAlbumSourceFlag,
-	unlockGalleryAlbum,
 	updateGalleryAlbumOrder,
 	upsertGalleryAlbum,
 	upsertGalleryHub,
@@ -234,28 +233,7 @@ export const POST: APIRoute = async ({ params, request }) => {
 		);
 	}
 
-	return withRateLimit(
-		cfEnv,
-		request,
-		{
-			windowMs: 60_000,
-			maxRequests: 10,
-			failOpen: false,
-			scope: "gallery-unlock",
-		},
-		async () => {
-			const body = (await request.json().catch(() => ({}))) as {
-				password?: string;
-			};
-			const result = await unlockGalleryAlbum(
-				cfEnv,
-				slug,
-				String(body.password || ""),
-			);
-			if (!result.ok) return json({ message: "密码错误" }, 403);
-			return json({ ok: true, photos: result.photos }, 200, "private");
-		},
-	);
+	return notFound();
 };
 
 export const PUT: APIRoute = async ({ params, request }) => {
