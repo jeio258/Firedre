@@ -37,12 +37,13 @@ async function warm(path) {
 		});
 		const ttfb = performance.now() - started;
 		// 读尽响应体：HTML 生成/传输与边缘缓存写入都在此完成，只拿头不算热
-		const body = await res.body?.text();
+		const body = await res.text();
 		return {
 			path,
 			status: res.status,
 			ttfb,
-			bytes: body?.length ?? 0,
+			// 字节数按 UTF-8 计：body.length 是 UTF-16 单元数，中文页会少算约 1/3
+			bytes: new TextEncoder().encode(body).length,
 			cacheStatus: res.headers.get("cf-cache-status") ?? "-",
 			internal: res.headers.get("x-firedre-cache") ?? "-",
 			error: res.ok ? "" : `HTTP ${res.status}`,
