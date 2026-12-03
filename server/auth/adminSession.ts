@@ -1,14 +1,20 @@
-import bcrypt from "bcryptjs";
 import type { CloudflareEnv } from "../../types/env";
 import { sha256Hex } from "../utils/hash";
-import { constantTimeEqual } from "../utils/timingSafe";
 import { getAdminEnvFromProcess, loadAdminEnv } from "./loadAdminEnv";
+import {
+	base64urlDecode,
+	base64urlEncode,
+	parseCookies,
+	signPayload,
+	verifyPayload,
+} from "./sessionCrypto";
 
 export const ADMIN_SESSION_COOKIE = "admin_session";
 
 export const ADMIN_SESSION_MAX_AGE = 60 * 60 * 4; // 4 hours
 
-export const BCRYPT_ROUNDS = 10;
+// 密码哈希实现只在 password.ts 一处，这里保留旧导出名供既有调用方使用
+export { BCRYPT_ROUNDS, hashPassword, isBcryptHash } from "./password";
 
 export interface AdminAuthEnv {
 	SESSION_SECRET?: string;
@@ -22,62 +28,6 @@ export function getSecret(env: AdminAuthEnv): string {
 		);
 	}
 	return secret;
-}
-
-// btoa/atob 只处理 latin1 字节：先经 TextEncoder 转 UTF-8 字节，
-// 再逐字节拼 binary 串喂给 btoa（对齐 hmacSign），否则中文/emoji 用户名抛 InvalidCharacterError
-function base64urlEncode(input: string) {
-	const bytes = new TextEncoder().encode(input);
-
-	if (typeof btoa === "function") {
-		let binary = "";
-		for (const byte of bytes) binary += String.fromCharCode(byte);
-		return btoa(binary)
-			.replace(/\+/g, "-")
-			.replace(/\//g, "_")
-			.replace(/=+$/, "");
-	}
-
-	return Buffer.from(bytes).toString("base64url");
-}
-
-function base64urlDecode(input: string) {
-	const normalized = input.replace(/-/g, "+").replace(/_/g, "/");
-	const padded = normalized + "=".repeat((4 - (normalized.length % 4)) % 4);
-
-	if (typeof atob === "function") {
-		const binary = atob(padded);
-		const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
-		return new TextDecoder().decode(bytes);
-	}
-
-	return Buffer.from(padded, "base64").toString("utf8");
-}
-
-async function hmacSign(payload: string, secret: string) {
-	const key = await crypto.subtle.importKey(
-		"raw",
-		new TextEncoder().encode(secret),
-		{ name: "HMAC", hash: "SHA-256" },
-		false,
-		["sign"],
-	);
-	const signature = await crypto.subtle.sign(
-		"HMAC",
-		key,
-		new TextEncoder().encode(payload),
-	);
-	const bytes = new Uint8Array(signature);
-	let binary = "";
-	for (const byte of bytes) binary += String.fromCharCode(byte);
-
-	if (typeof btoa === "function")
-		return btoa(binary)
-			.replace(/\+/g, "-")
-			.replace(/\//g, "_")
-			.replace(/=+$/, "");
-
-	return Buffer.from(bytes).toString("base64url");
 }
 
 export async function createSessionToken(
@@ -96,7 +46,7 @@ export async function createSessionToken(
 			...(fingerprint ? { v: fingerprint } : {}),
 		}),
 	);
-	const sig = await hmacSign(payload, secret);
+	const sig = await signPayload(payload, secret);
 	return `${payload}.${sig}`;
 }
 
@@ -135,8 +85,7 @@ export async function decodeSessionPayload(
 	const [payload, sig] = token.split(".");
 	if (!payload || !sig) return null;
 
-	const expected = await hmacSign(payload, secret);
-	if (!constantTimeEqual(expected, sig)) return null;
+	if (!(await verifyPayload(payload, sig, secret))) return null;
 
 	try {
 		const data = JSON.parse(base64urlDecode(payload)) as SessionPayload;
@@ -155,22 +104,8 @@ export async function getSessionUser(token: string, env: AdminAuthEnv) {
 export function getCookieValue(
 	cookieHeader: string | null | undefined,
 	name: string,
-) {
-	if (!cookieHeader) return null;
-
-	for (const part of cookieHeader.split(";")) {
-		const [rawKey, ...rest] = part.trim().split("=");
-		if (rawKey !== name) continue;
-		const raw = rest.join("=");
-		try {
-			return decodeURIComponent(raw);
-		} catch {
-			// 非法编码序列回退原值，避免坏 Cookie 触发 500
-			return raw;
-		}
-	}
-
-	return null;
+): string | null {
+	return parseCookies(cookieHeader)[name] ?? null;
 }
 
 export function buildSessionCookie(token: string, secure: boolean) {
@@ -190,20 +125,6 @@ export function resolveAdminEnv(env?: CloudflareEnv): AdminAuthEnv {
 
 	loadAdminEnv();
 	return getAdminEnvFromProcess();
-}
-
-export function isBcryptHash(password: string): boolean {
-	return (
-		(password.startsWith("$2$") ||
-			password.startsWith("$2a$") ||
-			password.startsWith("$2b$") ||
-			password.startsWith("$2y$")) &&
-		password.length === 60
-	);
-}
-
-export async function hashPassword(password: string): Promise<string> {
-	return bcrypt.hash(password, BCRYPT_ROUNDS);
 }
 
 export async function getAuthenticatedAdminUsername(

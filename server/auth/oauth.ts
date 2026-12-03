@@ -11,6 +11,13 @@ import { constantTimeEqual } from "../utils/timingSafe";
 import { loadAdminEnv } from "./loadAdminEnv";
 import { normalizeEmail, resolveUserEmail } from "./register";
 import {
+	base64urlDecode,
+	base64urlEncode,
+	parseCookies,
+	signPayload,
+	verifyPayload,
+} from "./sessionCrypto";
+import {
 	buildUserSessionCookie,
 	createSessionToken,
 	getUserSecret,
@@ -81,57 +88,6 @@ interface StatePayload {
 	exp: number;
 }
 
-// btoa/atob 只处理 latin1：payload 里的回跳路径可能是中文，先转 UTF-8 字节再编码
-function b64urlEncode(input: string): string {
-	const bytes = new TextEncoder().encode(input);
-	if (typeof btoa === "function") {
-		let binary = "";
-		for (const byte of bytes) binary += String.fromCharCode(byte);
-		return btoa(binary)
-			.replace(/\+/g, "-")
-			.replace(/\//g, "_")
-			.replace(/=+$/, "");
-	}
-	return Buffer.from(bytes).toString("base64url");
-}
-
-function b64urlDecode(input: string): string {
-	const normalized = input.replace(/-/g, "+").replace(/_/g, "/");
-	const padded = normalized + "=".repeat((4 - (normalized.length % 4)) % 4);
-	if (typeof atob === "function") {
-		const binary = atob(padded);
-		const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
-		return new TextDecoder().decode(bytes);
-	}
-	return Buffer.from(padded, "base64").toString("utf8");
-}
-
-async function hmacSign(payload: string, secret: string): Promise<string> {
-	const key = await crypto.subtle.importKey(
-		"raw",
-		new TextEncoder().encode(secret),
-		{ name: "HMAC", hash: "SHA-256" },
-		false,
-		["sign"],
-	);
-	const sig = await crypto.subtle.sign(
-		"HMAC",
-		key,
-		new TextEncoder().encode(payload),
-	);
-	const bytes = new Uint8Array(sig);
-	let binary = "";
-	for (const byte of bytes) binary += String.fromCharCode(byte);
-	if (typeof btoa === "function") {
-		return btoa(binary)
-			.replace(/\+/g, "-")
-			.replace(/\//g, "_")
-			.replace(/=+$/, "");
-	}
-	return Buffer.from(bytes).toString("base64url");
-}
-
-/** 密钥派生：与 user_session 同源但加域前缀，避免跨用途复用同一 HMAC 输入 */
 async function getStateSecret(env: UserSessionEnv): Promise<string | null> {
 	try {
 		return `${STATE_SIG_CONTEXT}:${getUserSecret(env)}`;
@@ -170,8 +126,8 @@ async function buildStateCookie(
 ): Promise<string | null> {
 	const secret = await getStateSecret(env);
 	if (!secret) return null;
-	const body = b64urlEncode(JSON.stringify(payload));
-	const sig = await hmacSign(body, secret);
+	const body = base64urlEncode(JSON.stringify(payload));
+	const sig = await signPayload(body, secret);
 	const parts = [
 		`${STATE_COOKIE}=${encodeURIComponent(`${body}.${sig}`)}`,
 		"Path=/",
@@ -204,19 +160,8 @@ async function verifyState(
 ): Promise<StatePayload | null> {
 	const cookieHeader = request.headers.get("Cookie");
 	if (!cookieHeader) return null;
-	let raw: string | null = null;
-	for (const part of cookieHeader.split(";")) {
-		const [k, ...rest] = part.trim().split("=");
-		if (k === STATE_COOKIE) {
-			try {
-				raw = decodeURIComponent(rest.join("="));
-			} catch {
-				// 被篡改成非法编码序列的 Cookie 按无 state 处理（回调走 state 失败页，而不是 500）
-				return null;
-			}
-			break;
-		}
-	}
+	// 非法百分号序列在 parseCookies 里回退原值，随后验签必失败 → 等同「无 state」
+	const raw = parseCookies(cookieHeader)[STATE_COOKIE];
 	if (!raw) return null;
 
 	const [body, sig] = raw.split(".");
@@ -224,12 +169,11 @@ async function verifyState(
 
 	const secret = await getStateSecret(env);
 	if (!secret) return null;
-	const expected = await hmacSign(body, secret);
-	if (!constantTimeEqual(expected, sig)) return null;
+	if (!(await verifyPayload(body, sig, secret))) return null;
 
 	let payload: StatePayload;
 	try {
-		payload = JSON.parse(b64urlDecode(body)) as StatePayload;
+		payload = JSON.parse(base64urlDecode(body)) as StatePayload;
 	} catch {
 		return null;
 	}

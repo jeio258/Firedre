@@ -1,8 +1,14 @@
 import type { CloudflareEnv } from "../../types/env";
 import { sha256Hex } from "../utils/hash";
-import { constantTimeEqual } from "../utils/timingSafe";
 import { loadAdminEnv } from "./loadAdminEnv";
 import { BCRYPT_ROUNDS, verifyPasswordAllowPlaintext } from "./password";
+import {
+	base64urlDecode,
+	base64urlEncode,
+	parseCookies,
+	signPayload,
+	verifyPayload,
+} from "./sessionCrypto";
 
 // 前台用户会话：无状态 HMAC Cookie，payload = {u,role,exp,v}。
 // 无法主动吊销 → 封禁每次请求查 users.banned，改密靠密码指纹 v 比对即时失效。
@@ -84,62 +90,6 @@ function getUserSecretQuietly(env?: UserSessionEnv): string | null {
 	}
 }
 
-// btoa/atob 只处理 latin1：先经 TextEncoder 转 UTF-8 字节再喂 btoa
-function base64urlEncode(input: string) {
-	const bytes = new TextEncoder().encode(input);
-
-	if (typeof btoa === "function") {
-		let binary = "";
-		for (const byte of bytes) binary += String.fromCharCode(byte);
-		return btoa(binary)
-			.replace(/\+/g, "-")
-			.replace(/\//g, "_")
-			.replace(/=+$/, "");
-	}
-
-	return Buffer.from(bytes).toString("base64url");
-}
-
-function base64urlDecode(input: string) {
-	const normalized = input.replace(/-/g, "+").replace(/_/g, "/");
-	const padded = normalized + "=".repeat((4 - (normalized.length % 4)) % 4);
-
-	if (typeof atob === "function") {
-		const binary = atob(padded);
-		const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
-		return new TextDecoder().decode(bytes);
-	}
-
-	return Buffer.from(padded, "base64").toString("utf8");
-}
-
-async function hmacSign(payload: string, secret: string) {
-	const key = await crypto.subtle.importKey(
-		"raw",
-		new TextEncoder().encode(secret),
-		{ name: "HMAC", hash: "SHA-256" },
-		false,
-		["sign"],
-	);
-	const signature = await crypto.subtle.sign(
-		"HMAC",
-		key,
-		new TextEncoder().encode(payload),
-	);
-	const bytes = new Uint8Array(signature);
-
-	if (typeof btoa === "function") {
-		let binary = "";
-		for (const byte of bytes) binary += String.fromCharCode(byte);
-		return btoa(binary)
-			.replace(/\+/g, "-")
-			.replace(/\//g, "_")
-			.replace(/=+$/, "");
-	}
-
-	return Buffer.from(bytes).toString("base64url");
-}
-
 async function fingerprintOf(
 	db: D1Database | undefined,
 	userId: string,
@@ -176,7 +126,7 @@ export async function createSessionToken(
 	const payload = base64urlEncode(
 		JSON.stringify({ u: userId, role, exp, v } satisfies UserSessionPayload),
 	);
-	const sig = await hmacSign(payload, secret);
+	const sig = await signPayload(payload, secret);
 	return `${payload}.${sig}`;
 }
 
@@ -190,8 +140,7 @@ export async function getSessionPayload(
 	const [payload, sig] = token.split(".");
 	if (!payload || !sig) return null;
 
-	const expected = await hmacSign(payload, secret);
-	if (!constantTimeEqual(expected, sig)) return null;
+	if (!(await verifyPayload(payload, sig, secret))) return null;
 
 	try {
 		const data = JSON.parse(base64urlDecode(payload)) as UserSessionPayload;
@@ -206,22 +155,8 @@ export async function getSessionPayload(
 export function getCookieValue(
 	cookieHeader: string | null | undefined,
 	name: string,
-) {
-	if (!cookieHeader) return null;
-
-	for (const part of cookieHeader.split(";")) {
-		const [rawKey, ...rest] = part.trim().split("=");
-		if (rawKey !== name) continue;
-		const raw = rest.join("=");
-		try {
-			return decodeURIComponent(raw);
-		} catch {
-			// 非法编码序列回退原值，避免坏 Cookie 触发 500
-			return raw;
-		}
-	}
-
-	return null;
+): string | null {
+	return parseCookies(cookieHeader)[name] ?? null;
 }
 
 export function hasUserSessionCookie(
