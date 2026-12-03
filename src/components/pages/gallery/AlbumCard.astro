@@ -14,8 +14,6 @@ interface Props {
 	tags?: string[];
 	photoCount: number;
 	encrypted?: boolean;
-	// 列表中的位置（0 基）：首屏图片必须随解析期请求，不能等 lazy 进入视口
-	index: number;
 }
 
 const {
@@ -28,12 +26,7 @@ const {
 	tags,
 	photoCount,
 	encrypted,
-	index,
 } = Astro.props;
-
-// 首屏约 2×2 张：其余继续 lazy，避免一次把整页封面都拉下来
-const FIRST_SCREEN_COUNT = 4;
-const isFirstScreen = index < FIRST_SCREEN_COUNT;
 
 // LQIP 渐变占位
 const lqipProps = cover ? getLqipProps(cover, undefined, true) : { style: "" };
@@ -53,8 +46,7 @@ const lqipProps = cover ? getLqipProps(cover, undefined, true) : { style: "" };
           src={cover}
           alt={name}
           class="w-full h-full object-cover pointer-events-none opacity-0 transition-all duration-500 ease-out group-hover:scale-105"
-          loading={isFirstScreen ? "eager" : "lazy"}
-          fetchpriority={isFirstScreen ? "high" : "auto"}
+          loading="lazy"
           decoding="async"
         />
       </>
