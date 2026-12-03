@@ -12,6 +12,15 @@ type PostItem = {
 	password?: string;
 };
 
+type ListResult = {
+	posts?: PostItem[];
+	total?: number;
+	page?: number;
+	pageSize?: number;
+};
+
+const PAGE_SIZE = 20;
+
 let posts = $state<PostItem[]>([]);
 let loading = $state(true);
 let error = $state("");
@@ -19,26 +28,40 @@ let search = $state("");
 let status = $state("all"); // all | published | draft
 let selected = $state(new Set<string>());
 let deleting = $state(false);
+// 分页：服务端单页上限 200，旧版写死一次拉 200 条，文章更多时会静默截断
+let page = $state(1);
+let total = $state(0);
+const totalPages = $derived(Math.max(1, Math.ceil(total / PAGE_SIZE)));
 
-async function load() {
-	loading = true;
+async function load(nextPage = page, silent = false) {
+	if (!silent) loading = true;
 	error = "";
 	try {
-		const data = await apiJsonCached<{ posts?: PostItem[] }>(
+		const data = await apiJsonCached<ListResult>(
 			// mine=1：非站长作者只取自己的文章（站长不受影响）；与服务端归属过滤配套
-			"/api/posts/?pageSize=200&mine=1",
+			`/api/posts/?page=${nextPage}&pageSize=${PAGE_SIZE}&mine=1`,
 		);
 		posts = data.posts || [];
+		total = data.total ?? posts.length;
+		page = data.page ?? nextPage;
 	} catch {
 		error = "加载失败";
+		posts = [];
 	}
-	loading = false;
+	if (!silent) loading = false;
+}
+
+// 删除后重取当前页（静默，不闪回加载态）；当前页被删空时退回上一页，
+// 否则末页删除会让用户停在空列表上
+async function refreshAfterWrite() {
+	await load(page, true);
+	if (posts.length === 0 && page > 1)
+		await load(Math.min(page - 1, totalPages), true);
 }
 
 async function remove(slug: string) {
 	if (!confirm(`确定删除文章「${slug}」？此操作不可恢复。`)) return;
-	const ok = await doDelete(slug);
-	if (ok) posts = posts.filter((p) => p.slug !== slug);
+	if (await doDelete(slug)) await refreshAfterWrite();
 }
 
 async function doDelete(slug: string): Promise<boolean> {
@@ -61,12 +84,11 @@ async function batchDelete() {
 		return;
 	deleting = true;
 	for (const slug of list) {
-		if (await doDelete(slug)) {
-			posts = posts.filter((p) => p.slug !== slug);
-		}
+		await doDelete(slug);
 	}
 	selected = new Set();
 	deleting = false;
+	await refreshAfterWrite();
 }
 
 function toggle(slug: string) {
@@ -106,7 +128,7 @@ let draftCount = $derived(posts.length - publishedCount);
 		<div>
 			<h2 class="ui-title">文章管理</h2>
 			<p class="ui-sub">
-				共 <b>{posts.length}</b> 篇 · 已发布 <b>{publishedCount}</b> · 草稿 <b>{draftCount}</b>
+				共 <b>{total}</b> 篇 · 第 <b>{page}</b>/<b>{totalPages}</b> 页 · 本页已发布 <b>{publishedCount}</b> · 本页草稿 <b>{draftCount}</b>
 				{#if selected.size > 0}· 已选 {selected.size}{/if}
 			</p>
 		</div>
@@ -216,6 +238,28 @@ let draftCount = $derived(posts.length - publishedCount);
 					{/each}
 				</tbody>
 			</table>
+		{/if}
+
+		{#if !loading && !error && totalPages > 1}
+			<div class="ui-card-b">
+				<div class="ui-acts">
+					<button
+						class="ui-btn ui-btn-sm"
+						disabled={page <= 1 || loading}
+						onclick={() => load(page - 1)}
+					>
+						上一页
+					</button>
+					<span class="ui-sub">{page} / {totalPages}</span>
+					<button
+						class="ui-btn ui-btn-sm"
+						disabled={page >= totalPages || loading}
+						onclick={() => load(page + 1)}
+					>
+						下一页
+					</button>
+				</div>
+			</div>
 		{/if}
 	</div>
 </div>

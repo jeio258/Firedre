@@ -116,13 +116,22 @@ function blocksOf(group: Group) {
 	}).filter((b) => b.fields.length > 0);
 }
 
-const jsonFields = new Set(
-	GROUPS.flatMap((g) =>
-		g.fields
-			.filter((f) => f.type === "json" || f.type === "records")
-			.map((f) => f.name),
-	),
-);
+// 服务端用 json_patch 递归合并（缺失键 = 保留旧值），所以「清空」不能用删键表达，
+// 必须按字段类型送一个同类型的空值去覆盖：列表/结构送 []/{}（数组整体替换），
+// 数字框清空后是 NaN，无「空数字」可表达，回落该组默认值。
+// 返回 undefined 表示「空串本身就是有效值」，原样发送即可。
+function clearedValue(group: string, field: Field): unknown {
+	if (field.type === "json" || field.type === "records") {
+		return (field.objectFields?.length ?? 0) > 0 ? {} : [];
+	}
+	if (field.type === "number") {
+		const def = (
+			defaultsJson as unknown as Record<string, Record<string, unknown>>
+		)[group]?.[field.name];
+		return typeof def === "number" && Number.isFinite(def) ? def : null;
+	}
+	return undefined;
+}
 
 async function save() {
 	saving = true;
@@ -132,12 +141,18 @@ async function save() {
 
 		for (const g of GROUPS) {
 			const payload = { ...(data[g.key] ?? {}) };
-			for (const k of Object.keys(payload)) {
-				const v = payload[k];
-				if (jsonFields.has(k)) {
-					if (v === "" || v == null) delete payload[k];
-				} else if (v == null) {
-					delete payload[k];
+			for (const f of g.fields) {
+				if (!(f.name in payload)) continue;
+				const v = payload[f.name];
+				// 清空（空串 / NaN）必须真的落到存储上，不能按缺失键丢弃——
+				// 那样旧值会原样留在库里，用户却以为已清空
+				const cleared =
+					v === "" ||
+					v == null ||
+					(typeof v === "number" && !Number.isFinite(v));
+				if (cleared) {
+					const next = clearedValue(g.key, f);
+					if (next !== undefined) payload[f.name] = next;
 				}
 			}
 			out[g.key] = payload;
@@ -288,7 +303,7 @@ onMountAsync(async () => {
 			<span class="settings-count">{activeCat} · {groups.length} 个分组</span>
 		</div>
 		<p class="settings-note">
-			顶部切换分类，下方按组铺开该分类的全部字段；修改后点右上角「保存全部」统一生效。
+			顶部切换分类，下方按组铺开该分类的全部字段；修改后点右上角「保存全部」统一生效。清空输入框或列表即等于清空该项（列表/结构存为空列表，数字项留空回到默认值），保存后不会保留旧值。
 		</p>
 		<div class="catbar">
 			{#each CATEGORIES as c, i (c)}
