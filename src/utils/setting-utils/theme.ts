@@ -9,6 +9,7 @@ import {
 	getSiteConfigFromWindow,
 } from "@shared/config/runtime";
 import type { LIGHT_DARK_MODE } from "@/types/config";
+import { toInlineFunctionSource } from "@/utils/inline-script";
 import { siteConfig } from "../../config";
 import { createStoredBoolean } from "./shared";
 
@@ -153,7 +154,7 @@ export function applyTheme(
 	}
 }
 
-export const APPLY_THEME_INLINE_SCRIPT = `window.__firedreApplyTheme = ${applyTheme.toString()};`;
+export const APPLY_THEME_INLINE_SCRIPT = `window.__firedreApplyTheme = ${toInlineFunctionSource(applyTheme)};`;
 
 export function applyThemeToDocument(theme: LIGHT_DARK_MODE): void {
 	applyTheme(theme, getExpressiveThemeOptions());

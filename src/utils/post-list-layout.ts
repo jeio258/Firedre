@@ -2,6 +2,8 @@
 // 函数体保持自包含（不引用模块级常量/函数），以便 toString 注入 is:inline 首屏脚本。
 export type PostListLayout = "list" | "grid";
 
+import { toInlineFunctionSource } from "@/utils/inline-script";
+
 export interface ApplyPostListLayoutOptions {
 	// 首屏同步：禁用过渡并一次性写入类名，避免默认布局闪变
 	initial?: boolean;
@@ -28,15 +30,11 @@ export function applyPostListLayout(
 		container.style.position = "";
 		container.style.display = "";
 
-		const items = container.querySelectorAll(".post-card-item");
+		const items = container.querySelectorAll<HTMLElement>(".post-card-item");
 		items.forEach((item) => {
-			// @ts-ignore
 			item.style.position = "";
-			// @ts-ignore
 			item.style.top = "";
-			// @ts-ignore
 			item.style.left = "";
-			// @ts-ignore
 			item.style.width = "";
 		});
 	}
@@ -51,12 +49,15 @@ export function applyPostListLayout(
 		// 仅在 grid 模式下应用
 		if (!container.classList.contains("grid-mode")) return;
 
-		const items = Array.from(container.querySelectorAll(".post-card-item"));
+		const items = Array.from(
+			container.querySelectorAll<HTMLElement>(".post-card-item"),
+		);
 		if (items.length === 0) return;
 
 		const gap = 16;
 		const columnWidth = Number.parseInt(
 			container.getAttribute("data-column-width") || "280",
+			10,
 		);
 
 		container.style.position = "relative";
@@ -75,22 +76,16 @@ export function applyPostListLayout(
 		items.forEach((item) => {
 			const colIndex = colHeights.indexOf(Math.min(...colHeights));
 
-			// @ts-ignore
 			item.style.position = "absolute";
-			// @ts-ignore
 			item.style.width = `${itemWidth}px`;
-			// @ts-ignore
 			item.style.setProperty("height", "auto", "important");
 
-			// @ts-ignore
 			const height = item.offsetHeight;
 
 			const top = colHeights[colIndex];
 			const left = colIndex * (itemWidth + gap);
 
-			// @ts-ignore
 			item.style.top = `${top}px`;
-			// @ts-ignore
 			item.style.left = `${left}px`;
 
 			colHeights[colIndex] += height + gap;
@@ -189,4 +184,4 @@ export function applyPostListLayout(
 }
 
 // is:inline 首屏脚本无法 import，构建期注入同一份实现
-export const POST_LIST_LAYOUT_INLINE_SCRIPT = `window.__firedreApplyPostListLayout = ${applyPostListLayout.toString()};`;
+export const POST_LIST_LAYOUT_INLINE_SCRIPT = `window.__firedreApplyPostListLayout = ${toInlineFunctionSource(applyPostListLayout)};`;
