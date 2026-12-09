@@ -86,14 +86,16 @@ describe("settings-live 检查超时自愈", () => {
 
 		vi.resetModules();
 		await import("../src/utils/settings-live");
+		const nav = await import("../src/lib/nav-events");
 		expect(listenerCounts.visibilitychange).toBe(1);
-		expect(listenerCounts["astro:page-load"]).toBe(1);
+		expect(nav.navListenerCount("ready")).toBe(1);
 		expect(fetchMock).toHaveBeenCalledTimes(0);
 
 		vi.resetModules();
 		await import("../src/utils/settings-live");
+		const navAgain = await import("../src/lib/nav-events");
 		expect(listenerCounts.visibilitychange).toBe(1);
-		expect(listenerCounts["astro:page-load"]).toBe(1);
+		expect(navAgain.navListenerCount("ready")).toBe(1);
 		expect(fetchMock).toHaveBeenCalledTimes(1);
 	});
 });

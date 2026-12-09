@@ -1,5 +1,5 @@
 // 页面开关单一映射：扁平 pageXxx 优先，其次页面分组的 enabled，最后按页面默认值。
-// middleware 派生 pages、getSiteConfig 读取 pages、导航栏过滤都必须走这里，
+// middleware 派生 pages、getSiteConfig 读取 pages、导航栏过滤统一走这里，
 // 避免三处各自维护映射后出现「后台关闭但导航仍显示」的分歧。
 import type { SiteConfig } from "../../../src/types/siteConfig";
 

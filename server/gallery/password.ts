@@ -174,7 +174,7 @@ export async function setAlbumPassword(
 		return;
 	}
 	const stored = await encryptPassword(env, trimmed);
-	// 无密钥/短密钥（<32）拒绝明文降级：口令必须加密落库
+	// 无密钥/短密钥（<32）拒绝明文降级：口令只以密文落库
 	if (stored === null) {
 		throw new UserError(
 			"SESSION_SECRET 缺失或短于 32 字符，无法加密相册口令，已拒绝明文存储。请配置强随机密钥。",

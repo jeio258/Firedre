@@ -6,7 +6,7 @@ import { getRenderRuntimeConfig, renderMarkdown } from "../server/posts/render";
 import { ISOLATE_CACHE_TTL_MS } from "../server/utils/isolateCache";
 import { settingsDefaults } from "../shared/config/settings-defaults";
 
-// 渲染链必须读 middleware 写入的 isolate 设置缓存（已有 slot），而不是模块级 defaults 快照。
+// 渲染链读取 middleware 写入的 isolate 设置缓存（已有 slot），而不是模块级 defaults 快照。
 const STORE = "__FIREDRE_ISOLATE_CACHES__";
 const SLOT = "middleware.settings";
 
@@ -106,7 +106,7 @@ describe("渲染链读取请求运行时设置（isolate 设置缓存）", () =>
 		expect(runtime.siteConfig.site_url).toBe(
 			(settingsDefaults as unknown as Record<string, AnyRecord>).basic?.siteUrl,
 		);
-		// 默认 noReferrerDomains 含 *.hdslb.com（过期缓存不得覆盖默认值）
+		// 默认 noReferrerDomains 含 *.hdslb.com（过期缓存不覆盖默认值）
 		const out = await renderMarkdown("![x](https://i0.hdslb.com/a.png)");
 		expect(out.html).toContain('referrerpolicy="no-referrer"');
 	});

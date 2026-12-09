@@ -5,11 +5,11 @@ import { execSync } from "node:child_process";
 
 const ROOT = new URL("../..", import.meta.url).pathname;
 
-// 基线：首次运行时按当前存量固化（改动后请同步下调，禁止上调）
+// 基线：首次运行时按当前存量固化（改动后同步下调，不上调）
 const BASELINE = {
 	tsNocheckFiles: 0, // 2026-09-22 F 轮完成：全仓无 @ts-nocheck
 	asAnyCount: 1, // 钉死为 1（仅剩 FontSetup 的 astro:assets 合规断言）
-	// CSS 特异性债：只减不增（改样式时顺手收敛，禁止新增 !important）
+	// CSS 特异性债：只减不增（改样式时顺手收敛，不新增 !important）
 	importantCount: 380,
 };
 

@@ -120,7 +120,7 @@ async function sample({ b64, cands, vw }) {
 	cv.height = img.height;
 	const ctx = cv.getContext("2d", { willReadFrequently: true });
 	ctx.drawImage(img, 0, 0);
-	// 颜色字符串 → sRGB：[r,g,b,a]（canvas 会原样回写 oklch 等，必须画像素再回读）
+	// 颜色字符串 → sRGB：[r,g,b,a]（canvas 会原样回写 oklch 等，故画像素再回读真实值）
 	const pc = document.createElement("canvas");
 	pc.width = 1;
 	pc.height = 1;

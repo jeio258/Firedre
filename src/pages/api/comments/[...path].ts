@@ -36,7 +36,7 @@ export const prerender = false;
 
 const MODERATE_ACTIONS: ModerateAction[] = ["approve", "spam", "delete"];
 
-// 响应内容随 Cookie 变化（登录者可读自己的 pending），必须显式 Vary，
+// 响应内容随 Cookie 变化（登录者可读自己的 pending），故显式声明 Vary，
 // 否则 CDN 会把登录态响应复用给匿名访客
 function jsonAuthVariant(data: unknown, authenticated: boolean) {
 	const res = json(data, 200, authenticated ? "private" : "list");

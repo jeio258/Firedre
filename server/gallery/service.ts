@@ -351,7 +351,7 @@ export async function upsertGalleryAlbum(
 export async function deleteGalleryAlbum(env: CloudflareEnv, slug: string) {
 	if (!isValidGallerySlug(slug)) throw new UserError("相册 slug 格式无效");
 
-	// D1 为权威：先删库（album_webdav 无外键、album_passwords 同理，必须同批显式删，
+	// D1 为权威：先删库（album_webdav 无外键、album_passwords 同理，故同批显式删，
 	// 否则同 slug 重建会继承旧 WebDAV 源与旧口令），
 	// 成功后再清 R2；反向操作一旦 R2 失败会留下「库已删、R2 残留」的假成功
 	await runDbBatch(env.DB, [

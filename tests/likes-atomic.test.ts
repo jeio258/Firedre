@@ -123,7 +123,7 @@ function rows(): number {
 	return Number(row.n);
 }
 
-/** 每次切换的响应必须自洽：单用户下 liked 只取决于自己那一行是否存在 */
+/** 每次切换的响应自洽：单用户下 liked 只取决于自己那一行是否存在 */
 function expectSelfConsistent(state: { count: number; liked: boolean }) {
 	expect(state.count).toBe(state.liked ? 1 : 0);
 }

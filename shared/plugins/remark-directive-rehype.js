@@ -71,7 +71,7 @@ export function parseDirectiveNode() {
 					node.type = "blockquote";
 					node.data = node.data || {};
 					node.data.hName = "blockquote";
-					// 关键：清除可能存在的 hProperties，防止变为自定义标签
+					// 清除可能存在的 hProperties，防止变为自定义标签
 					delete node.data.hProperties;
 				} else {
 					// 其他 Directive，保留原有逻辑：转换为自定义 HTML 标签

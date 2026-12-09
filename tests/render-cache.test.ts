@@ -8,7 +8,7 @@ import { applyMigrations } from "./helpers/migrations";
 import { makeR2 } from "./helpers/r2";
 
 // mock 全局 caches（node 无 caches），验证渲染缓存逻辑。
-// ⚠ 与 workerd 同语义：**相对字符串键会抛 TypeError: Invalid URL**（生产 Cache API 即如此）。
+// 与 workerd 同语义：相对字符串键会抛 TypeError: Invalid URL（生产 Cache API 即如此）。
 // 这里显式校验，避免再用"宽松字符串 Map"掩盖真实缺陷（曾因此漏掉"缓存恒 miss"的真 bug）。
 function assertAbsoluteKey(key: unknown): string {
 	const s =
@@ -74,7 +74,7 @@ describe("文章渲染缓存", () => {
 		// 应至少写入一条渲染缓存
 		expect(store.size).toBeGreaterThan(0);
 		const [key] = store.keys();
-		// 键必须是合法**绝对 URL**（相对键在 workerd 会抛 TypeError → 缓存恒 miss）
+		// 键是合法绝对 URL（相对键在 workerd 会抛 TypeError → 缓存恒 miss）
 		expect(() => new URL(key)).not.toThrow();
 		expect(key.startsWith("https://")).toBe(true);
 		expect(key).toContain("/__post_render__/posts/cache-a/");

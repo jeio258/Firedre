@@ -79,7 +79,7 @@ function toPublic(row: CommentRow): PublicComment {
 	};
 }
 
-// 登录观众额外可见自己的 pending（作者的待审评论必须能自证已提交），匿名只读 approved
+// 登录观众额外可见自己的 pending（作者可据此确认待审评论已提交），匿名只读 approved
 function visibleClause(viewerId: string | null): string {
 	return viewerId
 		? "(c.status = 'approved' OR (c.status = 'pending' AND c.user_id = ?))"

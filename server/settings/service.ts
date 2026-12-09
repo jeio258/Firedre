@@ -106,7 +106,7 @@ async function bumpSettingsVersion(env: CloudflareEnv): Promise<void> {
 
 export async function bumpContentVersion(env: CloudflareEnv): Promise<void> {
 	// 版本递增失败只影响前台缓存失效的即时性（延迟到下一次成功 bump 或 TTL 兜底），
-	// 不得让已成功的主写返回失败：无幂等键的创建接口重试会产生重复行。
+	// 不把已成功的主写改判为失败：无幂等键的创建接口重试会产生重复行。
 	// 失败时版本号未变，isolate 版本缓存保持有效，故不清空。
 	try {
 		await bumpSettingsVersion(env);

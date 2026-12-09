@@ -55,7 +55,7 @@ const BASIC_FLAT_WRITABLE = new Set([
 const isSettingGroup = (key: string): key is SettingGroup =>
 	(SETTING_GROUPS as readonly string[]).includes(key);
 
-// 组值必须是普通对象：typeof null/数组 也是 object，直接存会把组结构污染成数组
+// 组值限定为普通对象：typeof null/数组 也是 object，直接存会把组结构污染成数组
 const isPlainRecord = (v: unknown): v is Record<string, unknown> =>
 	typeof v === "object" && v !== null && !Array.isArray(v);
 

@@ -61,7 +61,7 @@ function resolveVar(env: UserSessionEnv, key: string): string | undefined {
 	return undefined;
 }
 
-/** 读取 provider 凭据；返回 null = 未配置（client_id/secret 必须同时存在） */
+/** 读取 provider 凭据；返回 null = 未配置（client_id 与 secret 同时存在才算已配置） */
 export function getOAuthClientConfig(
 	env: UserSessionEnv,
 	provider: OAuthProviderId,
@@ -101,7 +101,7 @@ function randomHex(bytes: number): string {
 	return [...arr].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/** 站内回跳白名单（防 open redirect）：必须以单个 / 开头，且不是 // 或 /\ 开头 */
+/** 站内回跳白名单（防 open redirect）：仅接受单个 / 开头，且不是 // 或 /\ 开头 */
 export function safeNextPath(raw: string | null | undefined): string {
 	if (!raw) return "";
 	const v = raw.trim();

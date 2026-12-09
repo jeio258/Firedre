@@ -171,7 +171,7 @@ export async function registerAccount(input: {
 			mail.missing.join("、"),
 		);
 	// 通道配好了也可能被服务端拒信（如 QQ SMTP 535 授权码失效/风控），
-	// 这种失败必须如实告诉用户，否则用户等一封永远不来的信
+	// 这种失败如实回传给用户，否则用户会等一封永远不来的信
 	const mailFailed = outcome.kind === "created" && outcome.mailSent === false;
 	if (mailFailed)
 		console.error(

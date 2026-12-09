@@ -1,5 +1,5 @@
 /* 本站样式中的强制优先级声明承载状态门控与第三方/工具类覆盖（html[data-*] 状态、expressive-code 等），
-   经计算样式快照实验验证：删除会改变渲染结果（display/position/z-index/元素数）。请勿删除。 */
+   经计算样式快照实验验证：删除会改变渲染结果（display/position/z-index/元素数）。 */
 @layer components {
 
   .content-panel {
@@ -198,7 +198,7 @@
     translate: none !important;
   }
 
-  /* 动态导航栏：固定在顶部，但可随滚动按 translate 显隐。注意不要写 translate:none，否则无法隐藏 */
+  /* 动态导航栏：固定在顶部，但可随滚动按 translate 显隐。写成 translate:none 会导致无法隐藏 */
   body.dynamic-navbar #top-row {
     position: fixed !important;
     top: 0 !important;

@@ -85,7 +85,7 @@ export async function mailTest(input: {
 		return { status: 400, body: { message: "收件邮箱格式不正确" } };
 
 	// provider 可覆盖线上默认通道，用于单独验证 SMTP/Brevo 而不改动生产配置。
-	// SMTP 的 From 必须等于登录账号，否则 QQ 判伪造，故此处强制对齐 SMTP_USER。
+	// SMTP 的 From 与登录账号不一致时 QQ 判伪造，故此处对齐 SMTP_USER。
 	const chan = String(body?.provider || "")
 		.trim()
 		.toLowerCase();

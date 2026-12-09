@@ -15,7 +15,7 @@ export const GET: APIRoute = async () => {
 	try {
 		const notice = await getNotice(cfEnv);
 		if (!notice) return json({ message: "公告不存在" }, 404);
-		// 公开可缓存但必须回源校验：后台保存后立刻可见，不再等 60s 旧内容过期
+		// 公开可缓存但回源校验：后台保存后立刻可见，不再等 60s 旧内容过期
 		return json(notice, 200, "list");
 	} catch (error) {
 		return fromServiceError(error);

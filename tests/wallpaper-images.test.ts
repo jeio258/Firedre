@@ -4,7 +4,7 @@ import { backgroundWallpaper } from "@/config";
 import { getBannerVisibilityState } from "@/utils/banner-visibility-utils";
 import { getBackgroundImages } from "@/utils/layout-utils";
 
-// 回归护栏：banner 图数必须跟随「运行时图源」，不得再用静态默认。
+// 回归护栏：banner 图数跟随「运行时图源」，不再用静态默认。
 // 静态默认桌面/移动各 6 张 → 旧实现 hasMultipleImages 恒为 true。
 
 const ctx = { isHomePage: true, isPostPage: false };
@@ -46,7 +46,7 @@ describe("R3 getBannerVisibilityState.hasMultipleImages 跟随运行时源", () 
 		}).hasMultipleImages;
 		const legacyStatic = getBackgroundImages().isMultiple;
 		expect(legacyStatic).toBe(true); // 旧实现结果
-		expect(runtime).toBe(false); // 修复后结果，必须与旧实现相异
+		expect(runtime).toBe(false); // 修复后结果，与旧实现相异
 		expect(runtime).not.toBe(legacyStatic);
 	});
 

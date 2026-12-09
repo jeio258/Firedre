@@ -13,7 +13,7 @@ type Registration = {
 	collect?: () => unknown;
 };
 
-// 同一视图可能登记多个保存项（如站点链接列表 + 域名），必须全部保留：
+// 同一视图可能登记多个保存项（如站点链接列表 + 域名），因此全部保留：
 // 按 label 覆盖会让「保存全部」漏项，切换面板时也只有最后一个草稿被暂存。
 const registrations: Registration[] = [];
 

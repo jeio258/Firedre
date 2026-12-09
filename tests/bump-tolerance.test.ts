@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { bumpContentVersion } from "../server/settings/service";
 
-// 版本递增失败不得让已成功的主写返回失败（重试无幂等键会产生重复行）
+// 版本递增失败不让已成功的主写返回失败（重试无幂等键会产生重复行）
 describe("bumpContentVersion 容错", () => {
 	it("版本递增失败时不抛出，主写成功语义不受影响", async () => {
 		const env = {

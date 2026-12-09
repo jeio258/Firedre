@@ -1,5 +1,5 @@
 /* 本站样式中的强制优先级声明承载状态门控与第三方/工具类覆盖（html[data-*] 状态、expressive-code 等），
-   经计算样式快照实验验证：删除会改变渲染结果（display/position/z-index/元素数）。请勿删除。 */
+   经计算样式快照实验验证：删除会改变渲染结果（display/position/z-index/元素数）。 */
 @import 'tailwindcss';
 @import './layout-styles.css';
 @import './navbar.css';
@@ -56,7 +56,7 @@ html {
 
 /* 移动端根字号为 14px（Layout 的 text-[14px]），rem 字号输入控件会低于
    iOS 聚焦缩放阈值；此规则统一兜底为物理 16px，桌面与 admin 页不受影响。
-   注意：会覆盖第三方评论（Twikoo 等）输入框的原有字号。
+   会覆盖第三方评论（Twikoo 等）输入框的原有字号。
    断点口径：max-width: 767px 即 width < 768（BREAKPOINT_MOBILE，与 Tailwind md: 同界）；
    本站 CSS 媒体查询统一只用 767 / 1024 / 640 / 480 这组既有值，不再出现 767.98 等同一断点的
    另一种写法。 */

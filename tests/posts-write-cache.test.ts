@@ -6,7 +6,7 @@ const h = vi.hoisted(() => ({
 	anonymous: false,
 }));
 
-// api.ts 顶层读取 cloudflare:workers 的 env，node 环境下必须替换
+// api.ts 顶层读取 cloudflare:workers 的 env，node 环境下需替换
 vi.mock("cloudflare:workers", () => ({ env: {} }));
 
 // 保留真实 json()（要断言它产出的 Cache-Control），只替换 cfEnv

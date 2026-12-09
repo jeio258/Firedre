@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // 渲染冒烟抽查（SSR 门禁必做项）：build Complete ≠ 渲染正常，SSR 运行时错误
-// （如 TDZ）只在请求时爆发且常被吞成空壳页，必须请求级断言。
+// （如 TDZ）只在请求时爆发且常被吞成空壳页，故断言放在请求级。
 // 断言：关键路由 200 + 内容长度 + 关键元素 + SEO 标签 + wrangler 无 Uncaught/ERROR。
 // 用法：pnpm build 后 node scripts/qa/render-smoke.mjs [port]；失败退出码 1。
 import { spawn } from "node:child_process";

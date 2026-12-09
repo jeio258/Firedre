@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // settings 四件套门禁：defaults ↔ SETTING_GROUPS ↔ admin schema 字段矩阵一致性
-// 规则：schema 字段必须 ⊆ defaults（否则表单渲染 undefined）；defaults-only 字段必须命中结构白名单；
-//      组集合三方一致；无表单组必须命中专属编辑器白名单。任一违反即退出 1。
+// 规则：schema 字段 ⊆ defaults（否则表单渲染 undefined）；defaults-only 字段命中结构白名单；
+//      组集合三方一致；无表单组命中专属编辑器白名单。任一违反即退出 1。
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

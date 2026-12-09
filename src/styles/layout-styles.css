@@ -1,5 +1,5 @@
 /* 本站样式中的强制优先级声明承载状态门控与第三方/工具类覆盖（html[data-*] 状态、expressive-code 等），
-   经计算样式快照实验验证：删除会改变渲染结果（display/position/z-index/元素数）。请勿删除。 */
+   经计算样式快照实验验证：删除会改变渲染结果（display/position/z-index/元素数）。 */
 @keyframes banner-fadeInUp {
     from {
         opacity: 0;
@@ -265,7 +265,7 @@ html[data-wallpaper-mode="none"] #wallpaper-wrapper {
     display: none !important;
 }
 
-/* Swup 占位容器永远为空，任何断点都不得参与布局（勿依赖 hidden 实用类压过几何规则） */
+/* Swup 占位容器始终为空，任何断点下都不参与布局（几何规则优先于 hidden 实用类） */
 #main-grid > #left-sidebar-dynamic[data-sidebar-placeholder="true"],
 #main-grid > #right-sidebar-dynamic[data-sidebar-placeholder="true"] {
     display: none !important;

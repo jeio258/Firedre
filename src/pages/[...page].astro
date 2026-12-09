@@ -14,7 +14,7 @@ export const prerender = false;
 const { listPosts } = await import("@server/posts/service");
 const { cfEnv } = await import("../lib/api");
 
-// 路由为根级 catch-all：仅 /page/<正整数>/ 合法。非法段（如 /__nope__/）不得回落首页，
+// 路由为根级 catch-all：仅 /page/<正整数>/ 合法。非法段（如 /__nope__/）不回落首页，
 // 否则任意未知 URL 都会输出首页副本并自指 canonical（软 404 / 重复内容）。
 const rawPage = Astro.params.page;
 const isValidPageSegment = rawPage === undefined || /^[1-9]\d*$/.test(rawPage);

@@ -48,7 +48,7 @@ function minifyWorker() {
 
 	const out = transformSync(src, {
 		minify: true,
-		// 切勿开启 keepNames：它会把类字段改写为 static{} 块，Cloudflare 发布阶段会抛
+		// 此处关闭 keepNames：开启后它会把类字段改写为 static{} 块，Cloudflare 发布阶段会抛
 		// Object.defineProperty called on non-object；下方断言兜底。
 		format: "esm",
 		target: "esnext",

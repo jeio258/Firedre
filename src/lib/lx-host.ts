@@ -2,7 +2,7 @@
  * 洛雪音乐音源宿主：执行洛雪格式音源脚本并调用其解析接口。
  * 脚本契约见 https://lxmusic.toside.cn/desktop/custom-source
  *
- * 运行方式说明：workerd 禁止运行时 codegen（new Function / eval），
+ * 运行方式说明：workerd 不支持运行时 codegen（new Function / eval），
  * 因此音源脚本经 Vite 构建期打包为模块，执行前把宿主对象挂到 globalThis.lx。
  * 脚本文件放入 src/music-sources/*.js 即被收录，后台「音源解析脚本」按文件名选择。
  */

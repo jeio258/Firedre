@@ -32,7 +32,7 @@ export function unauthorized() {
 	return json({ message: "未授权" }, 401);
 }
 
-// 405 必须声明允许的方法（RFC 9110 §15.5.6）；未传 allow 时保持原有响应体不变
+// 405 按 RFC 9110 §15.5.6 声明允许的方法；未传 allow 时保持原有响应体不变
 export function methodNotAllowed(allow?: string[]) {
 	const res = json({ message: "Method not allowed" }, 405);
 	if (allow?.length) res.headers.set("Allow", allow.join(", "));
@@ -51,7 +51,7 @@ export { UserError };
 
 export function serverError(error: unknown) {
 	if (!(error instanceof UserError)) {
-		// 非预期错误必须留痕，否则生产 500 无法远程诊断
+		// 非预期错误留日志，否则生产 500 无法远程诊断
 		console.error("[api] serverError:", error);
 	}
 	const message = error instanceof UserError ? error.message : "服务器错误";

@@ -15,7 +15,7 @@ const FETCH_TIMEOUT_MS = 8000;
 
 /**
  * 逐个尝试配置里的随机图 API，返回最终图片地址。
- * 必须服务端解析：部分图源（如 dmoe.cc）不返回 CORS 头，浏览器端 fetch 会被拦；
+ * 由服务端解析：部分图源（如 dmoe.cc）不返回 CORS 头，浏览器端 fetch 会被拦；
  * 302 跳转在服务端 follow 后可用 res.url 拿到最终地址。
  */
 async function resolveRandomCover(urls: string[]): Promise<string> {

@@ -34,7 +34,7 @@ const PANEL_ALL_ON = JSON.stringify({
 	overlayCardOpacitySwitchable: true,
 });
 
-// 必须在启动服务前注入：wrangler 启动期可能已渲染并缓存首页 HTML
+// 注入时机在启动服务前：wrangler 启动期可能已渲染并缓存首页 HTML
 const restorePanel = injectSettingGroup("panel", PANEL_ALL_ON);
 const server = await startPreview();
 const { browser, page, errors } = await launchBrowser();

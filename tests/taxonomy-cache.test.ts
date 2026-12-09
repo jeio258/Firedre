@@ -37,7 +37,7 @@ describe("taxonomy 清单 isolate 缓存（每页侧栏读取的省流）", () =
 		const c = countingDb(makeD1(db), "post_taxonomy");
 		const first = await listTagCounts({ DB: c.db } as never);
 		const afterFirst = c.calls();
-		// 第二次同版本：必须命中 isolate 缓存 → 不再发查询
+		// 第二次同版本：命中 isolate 缓存 → 不再发查询
 		const second = await listTagCounts({ DB: c.db } as never);
 		expect(c.calls()).toBe(afterFirst);
 		expect(second).toEqual(first);

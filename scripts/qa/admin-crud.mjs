@@ -175,7 +175,7 @@ try {
 			errors.slice(0, 2).join(" | "),
 		);
 
-		// ---------- SPA 内切换进入编辑器：EasyMDE 样式必须生效 ----------
+		// ---------- SPA 内切换进入编辑器：EasyMDE 样式生效校验 ----------
 		// 后台为 SPA 视图切换（不重载 head），编辑器 CSS 由组件 import 注入，
 		// 首次进入后应已生效；断言容器与工具栏渲染正常。
 		await page.goto(base + "/admin/", { waitUntil: "load" });

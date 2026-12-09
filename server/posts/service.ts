@@ -270,7 +270,7 @@ async function setRenderCache(cacheKey: string, data: CachedRenderPayload) {
 	await edgeCacheSet(cacheKey, data, "public, max-age=0, s-maxage=60");
 }
 
-// 渲染缓存键命名空间：**必须为绝对 URL**——workerd 的 Cache API 对相对字符串会抛
+// 渲染缓存键命名空间：键为绝对 URL——workerd 的 Cache API 对相对字符串会抛
 // `TypeError: Invalid URL`（match/put 双双抛错，被 catch 吞掉 → 缓存恒 miss，等于白写缓存）。
 // `.invalid` 是 RFC 2606 保留 TLD，永不解析，仅作缓存键的占位 origin。
 const RENDER_CACHE_BASE = "https://firedre.invalid/__post_render__";

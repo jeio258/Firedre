@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 防回归门禁：JS/Svelte/Astro 里「字符串形式」的类选择器必须能在样式语料中找到定义。
+// 防回归门禁：JS/Svelte/Astro 里「字符串形式」的类选择器在样式语料中有对应定义。
 // 背景：2026-09-21 阶段2 改名把 markup 的 .dynamic-page 改为 .page-shell，
 // 但 DynamicFeed.svelte 里 list.closest(".dynamic-page") 漏改 → 动态流静默不渲染。
 // 本检查只盯项目命名空间（page-* / dynamic-*），避免与 Tailwind 工具类误报。
@@ -42,7 +42,7 @@ function cssCorpus() {
 	return corpus;
 }
 
-// 字符串选择器里的类 token（token 必须用完整匹配 cm[0]）
+// 字符串选择器里的类 token（token 取完整匹配 cm[0]）
 function refsInScripts() {
 	const files = walk(SRC, /\.(ts|mjs|svelte|astro)$/);
 	const selRe =

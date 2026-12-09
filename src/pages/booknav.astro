@@ -217,7 +217,7 @@ const description = booknavCfg.description || i18n(I18nKey.booknavDescription);
 
           this.addEventListener("input", this.handleInput);
 
-          // error 事件不冒泡，必须用捕获阶段监听图标加载失败
+          // error 事件不冒泡，故在捕获阶段监听图标加载失败
           this.addEventListener("error", this.handleIconError, true);
         }
 

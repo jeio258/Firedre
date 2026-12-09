@@ -40,7 +40,7 @@ export const GET: APIRoute = async ({ params, request }) => {
 							new URL(request.url).searchParams.get("accessPassword") || "";
 						if (!constantTimeEqual(supplied, expected))
 							return new Response("Unauthorized", { status: 401 });
-						// 加密相册：口令承载于 URL，禁止共享/CDN 长期缓存，避免口令 URL 扩散
+						// 加密相册：口令承载于 URL，响应不进入共享/CDN 缓存，避免口令 URL 扩散
 						return serveFile(key, "private, no-store");
 					},
 				);

@@ -82,7 +82,7 @@ export async function getAlbumFromD1(
 	const frontmatter = buildAlbumFrontmatter(row, photos);
 	// 编辑回显口令从加密表解密注入（password_hint 不再存口令）
 	const pwd = await getAlbumPassword(env, slug);
-	// 解密失败哨兵不得回填（否则后台编辑会回显哨兵字符串而非真实口令）
+	// 解密失败哨兵不回填（否则后台编辑会回显哨兵字符串而非真实口令）
 	if (pwd && pwd !== ALBUM_PASSWORD_DECRYPT_FAILED) frontmatter.password = pwd;
 	return { frontmatter, content: row.content };
 }

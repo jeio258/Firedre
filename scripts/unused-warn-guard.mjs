@@ -14,7 +14,7 @@ const ROOT = fileURLToPath(new URL("..", import.meta.url)).replace(/\/+$/, "");
 const BASELINE = `${ROOT}/scripts/unused-warn-baseline.txt`;
 const UPDATE = process.argv.includes("--update");
 
-// 基线缺失必须失败：自动重建会让「删掉基线文件」成为绕过门禁的后门（fail-open）
+// 基线缺失直接失败：自动重建会让「删掉基线文件」成为绕过门禁的后门（fail-open）
 if (!UPDATE && !existsSync(BASELINE)) {
 	console.error(
 		"[unused-warn-guard] ✗ 基线文件缺失：scripts/unused-warn-baseline.txt\n" +

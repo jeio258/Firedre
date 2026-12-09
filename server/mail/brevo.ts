@@ -53,7 +53,7 @@ async function postOnce(
 	try {
 		const r = await fetch(BREVO_ENDPOINT, {
 			method: "POST",
-			// Brevo 认证头必须是 api-key，写成 authorization 会被判为缺少认证
+			// Brevo 认证头为 api-key；写成 authorization 会被判为缺少认证
 			headers: {
 				"api-key": apiKey,
 				"Content-Type": "application/json",

@@ -28,7 +28,7 @@ export const GET: APIRoute = async ({ params, request, url }) => {
 			200,
 			me ? "private" : "default",
 		);
-		// 匿名响应仍随 Cookie 变化（liked 恒 false 但登录后会变），禁止 CDN 跨用户复用
+		// 匿名响应仍随 Cookie 变化（liked 恒 false 但登录后会变），不走 CDN 跨用户复用
 		if (!me) res.headers.set("Vary", "Cookie");
 		return res;
 	} catch (error) {

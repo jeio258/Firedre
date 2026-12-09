@@ -78,7 +78,7 @@ describe("upsertGalleryAlbum 不应清除 D1 相册密码（P1 回归）", () =>
 		const passwords: Record<string, string> = { a: "secret123" };
 		const env = buildEnv({ a: UNENCRYPTED_ALBUM }, passwords);
 		await upsertGalleryAlbum(env, "a", EDIT_WITHOUT_PASSWORD);
-		// 密码框设的密码必须保留，否则普通编辑后加密相册变公开
+		// 密码框设的密码保留，否则普通编辑后加密相册变公开
 		expect(passwords["a"]).toBe("secret123");
 	});
 

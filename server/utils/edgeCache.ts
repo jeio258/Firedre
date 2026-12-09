@@ -3,7 +3,7 @@
 // 键格式与 TTL 语义由调用方决定，这里只消除重复样板。
 // 每次调用都重新判断 caches 是否可用（测试与部分运行时在模块求值后才注入）。
 
-/** 读失败、无缓存环境一律返回 null（缓存不可用不得影响主流程）。 */
+/** 读失败、无缓存环境一律返回 null（缓存不可用时主流程照常执行）。 */
 export async function edgeCacheGetResponse(
 	key: string,
 ): Promise<Response | null> {
@@ -17,7 +17,7 @@ export async function edgeCacheGetResponse(
 
 /**
  * 写入任意 Response：headers 与 status 原样保留，cacheControl 给定时覆盖 Cache-Control
- * （Cache API 无该头不缓存，故调用点必须能自定边缘 TTL）。
+ * （Cache API 无该头不缓存，故边缘 TTL 由调用点传入）。
  * body 是流、只能读一次：调用方若还要用原响应，传 clone。
  */
 export async function edgeCachePutResponse(
@@ -36,7 +36,7 @@ export async function edgeCachePutResponse(
 	} catch {}
 }
 
-/** 读失败、无缓存环境、校验不通过一律返回 null（缓存不可用不得影响主流程）。 */
+/** 读失败、无缓存环境、校验不通过一律返回 null（缓存不可用时主流程照常执行）。 */
 export async function edgeCacheGet<T>(
 	key: string,
 	validate?: (value: unknown) => value is T,

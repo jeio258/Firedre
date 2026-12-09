@@ -1,5 +1,5 @@
 // 音乐解析业务逻辑（由 /api/music/url 路由编排调用）
-// lx-host 依赖 import.meta.glob 必须留在 src 层，故本服务与 proxyCache 同居 src/lib
+// lx-host 依赖 import.meta.glob（仅 src 层可用），故本服务与 proxyCache 同居 src/lib
 import { getSettingsGroup } from "@server/settings/service";
 import { DEFAULT_LX_SCRIPT, getLxSource, LxError } from "@/lib/lx-host";
 import type { CloudflareEnv } from "../../types/env";

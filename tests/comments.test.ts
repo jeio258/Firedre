@@ -28,7 +28,7 @@ function member(id: string, name: string, avatar = "") {
 beforeEach(() => {
 	db = new DatabaseSync(":memory:");
 	applyMigrations(db);
-	// comments.user_id 有外键，登录态的用例必须先有 users 行
+	// comments.user_id 有外键，登录态的用例先写入 users 行
 	seedUser("u1", "阿泽", "/avatar/u1.png");
 	seedUser("u2", "小满");
 	d1 = makeD1(db) as unknown as D1Database;

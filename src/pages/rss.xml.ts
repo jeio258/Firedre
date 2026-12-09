@@ -7,7 +7,7 @@ export const prerender = false;
 
 function stripInvalidXmlChars(str: string): string {
 	return str.replace(
-		// biome-ignore lint/suspicious/noControlCharactersInRegex: 故意清除 XML 规范禁止的控制字符
+		// biome-ignore lint/suspicious/noControlCharactersInRegex: 故意清除 XML 规范中不允许的控制字符
 		/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F\uFDD0-\uFDEF\uFFFE\uFFFF]/g,
 		"",
 	);

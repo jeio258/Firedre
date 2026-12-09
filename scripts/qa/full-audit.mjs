@@ -81,7 +81,7 @@ async function pages() {
 		page.off("console", onConsole);
 		page.off("pageerror", onErr);
 	}
-	// 未知路径：实测为 catch-all 软 404（200/302），断言「不得 5xx」并记录实际行为
+	// 未知路径：实测为 catch-all 软 404（200/302），断言「不出现 5xx」并记录实际行为
 	for (const p of ["/__nope__/", "/posts/__nope__/"]) {
 		const r = await API(p);
 		R(
@@ -329,7 +329,7 @@ async function interactions() {
 		);
 		// 移动端壁纸优先级（现状基线，见 dev-log 备案）：
 		//  - 至少一张可见图为 eager + fetchpriority=high（首屏进度优先）
-		//  - 被 CSS 隐藏的另一断点图必须为 lazy（避免跨断点白费下载）
+		//  - 被 CSS 隐藏的另一断点图为 lazy（避免跨断点白费下载）
 		//  - 已知不一致：banner-image-slot 分支（非轮播）与轮播首图并存时优先级策略不同，属既有状态，暂不改动
 		const mw = await p2.evaluate(() => {
 			const imgs = [...document.querySelectorAll("#wallpaper-wrapper img")];

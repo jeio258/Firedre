@@ -33,7 +33,7 @@ export function safeUrlScheme(
 
 	if (!/^[a-z][a-z0-9+.-]*:/i.test(value)) return value;
 
-	// 带 scheme → 必须在白名单内
+	// 带 scheme → 仅接受白名单内的 scheme
 	if (isDangerousScheme(value, schemes)) return null;
 	return value;
 }
@@ -107,7 +107,7 @@ export function isSafeProxyTarget(url: URL): boolean {
  * 重定向跟随策略（供 cover-proxy 等代理使用）：把 3xx 响应的 `location` 解析为下一跳 URL。
  * 仅当其为 **https** 且通过 `isSafeProxyTarget` 时返回该 URL，否则返回 null（调用方应拒绝该跳）。
  * 相对 Location 按「当前 URL」解析——随机图源（如 t.alcy.cc 的 `/pic/pc/…`）返回的正是相对路径，
- * 因此不能对 3xx 一律 fail-closed，必须解析后逐跳校验再跟随。
+ * 因此 3xx 不做一律 fail-closed，而是解析后逐跳校验再跟随。
  */
 export function resolveSafeRedirect(
 	current: URL,

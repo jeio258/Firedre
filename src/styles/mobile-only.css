@@ -1,6 +1,6 @@
 /* 移动端专属覆盖。
-   所有声明必须落在 max-width:1023px 或 pointer:coarse 内，
-   PC（min-width:1024px 且鼠标）不得命中任何一条。 */
+   所有声明落在 max-width:1023px 或 pointer:coarse 内，
+   PC（min-width:1024px 且鼠标）不命中任何一条。 */
 
 @media (max-width: 1023px) {
 	/* 认证卡片先占位：loading 骨架约 124px，表单约 600px，垂直居中使水合后上移 241px（CLS 0.257）。

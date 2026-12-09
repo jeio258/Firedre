@@ -1,5 +1,5 @@
 // OAuth 错误码与文案的单一来源：server 端 302 回跳与登录页客户端共用。
-// 本模块必须保持零依赖——LoginCard.svelte 会在客户端 bundle 中引用文案。
+// 本模块保持零依赖：LoginCard.svelte 会在客户端 bundle 中引用文案。
 
 export type OAuthErrorCode =
 	| "state"
