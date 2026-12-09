@@ -33,6 +33,49 @@ let page = $state(1);
 let total = $state(0);
 const totalPages = $derived(Math.max(1, Math.ceil(total / PAGE_SIZE)));
 
+let fileInput = $state<HTMLInputElement | null>(null);
+let importing = $state(false);
+let importMsg = $state("");
+
+async function handleImport(event: Event) {
+		const input = event.currentTarget as HTMLInputElement;
+		const files = Array.from(input.files || []);
+		if (!files.length) return;
+		importing = true;
+		importMsg = "";
+		try {
+			const fd = new FormData();
+			for (const file of files) fd.append("files", file);
+			const res = await fetch("/api/import/md/", {
+				method: "POST",
+				body: fd,
+				credentials: "same-origin",
+			});
+			const data = (await res.json().catch(() => null)) as
+				| { imported?: number; overwritten?: number; skipped?: number; failed?: number; items?: { file: string; status: string; reason?: string }[]; message?: string }
+				| null;
+			if (!res.ok || !data) {
+				importMsg = data?.message || "导入失败";
+			} else {
+				const parts = [
+					`新增 ${data.imported ?? 0}`,
+					`覆盖 ${data.overwritten ?? 0}`,
+					`跳过 ${data.skipped ?? 0}`,
+					`失败 ${data.failed ?? 0}`,
+				];
+				const bad = (data.items ?? []).filter((i) => i.status === "skipped" || i.status === "failed");
+				importMsg = parts.join(" · ") + (bad.length ? `｜${bad.map((i) => `${i.file}: ${i.reason || i.status}`).join("；")}` : "");
+				invalidate("/api/posts/");
+				await load();
+			}
+		} catch (e) {
+			importMsg = e instanceof Error ? e.message : "导入失败";
+		} finally {
+			importing = false;
+			if (input) input.value = "";
+		}
+	}
+
 async function load(nextPage = page, silent = false) {
 	if (!silent) loading = true;
 	error = "";
@@ -133,10 +176,25 @@ let draftCount = $derived(posts.length - publishedCount);
 			</p>
 		</div>
 		<div class="ui-acts">
+			<button class="ui-btn" onclick={() => fileInput?.click()} disabled={importing}>
+				{importing ? "导入中…" : "导入 Markdown"}
+			</button>
+			<input
+				bind:this={fileInput}
+				type="file"
+				accept=".md,.zip"
+				multiple
+				hidden
+				onchange={handleImport}
+			/>
 			<a class="ui-btn" href="/api/export/zip/" download>导出全部（.zip）</a>
 			<a class="ui-btn ui-btn-primary" href="/admin/posts/new/">新建文章</a>
 		</div>
 	</div>
+
+	{#if importMsg}
+		<p class="ui-sub" style="margin: 0 0 .5rem">{importMsg}</p>
+	{/if}
 
 	<div class="ui-card">
 		<div class="ui-card-h">

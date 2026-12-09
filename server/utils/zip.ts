@@ -116,3 +116,88 @@ export function buildZip(entries: ZipEntry[]): Uint8Array {
 	out.set(end, pos);
 	return out;
 }
+
+// ---------- 读取 ----------
+
+export interface ZipReadEntry {
+	name: string;
+	data: Uint8Array;
+	mtime: Date;
+}
+
+function u16(dv: DataView, at: number) {
+	return dv.getUint16(at, true);
+}
+function u32(dv: DataView, at: number) {
+	return dv.getUint32(at, true);
+}
+
+async function inflateRaw(data: Uint8Array): Promise<Uint8Array> {
+	const stream = new Blob([data as unknown as BlobPart])
+		.stream()
+		.pipeThrough(new DecompressionStream("deflate-raw"));
+	return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+/**
+ * 解析 ZIP（STORE 与 DEFLATE）。返回全部文件条目。
+ * 只支持常见布局（无 ZIP64、无加密）；遇到不支持项直接抛错，由调用方转为可读失败原因。
+ */
+export async function readZip(buffer: Uint8Array): Promise<ZipReadEntry[]> {
+	const dv = new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength);
+	let eocd = -1;
+	for (let i = buffer.length - 22; i >= Math.max(0, buffer.length - 65558); i--) {
+		if (u32(dv, i) === 0x06054b50) {
+			eocd = i;
+			break;
+		}
+	}
+	if (eocd < 0) throw new Error("ZIP 结构无效：未找到目录结束记录");
+
+	const count = u16(dv, eocd + 10);
+	let at = u32(dv, eocd + 16);
+	const out: ZipReadEntry[] = [];
+	const decoder = new TextDecoder();
+
+	for (let i = 0; i < count; i++) {
+		if (u32(dv, at) !== 0x02014b50) throw new Error("ZIP 结构无效：中央目录损坏");
+		const flags = u16(dv, at + 8);
+		const method = u16(dv, at + 10);
+		const time = u16(dv, at + 12);
+		const date = u16(dv, at + 14);
+		const compSize = u32(dv, at + 20);
+		const nameLen = u16(dv, at + 28);
+		const extraLen = u16(dv, at + 30);
+		const commentLen = u16(dv, at + 32);
+		const localAt = u32(dv, at + 42);
+		const name = decoder.decode(buffer.subarray(at + 46, at + 46 + nameLen));
+
+		if (flags & 0x1) throw new Error(`ZIP 含加密条目，不支持：${name}`);
+		if (u32(dv, localAt) !== 0x04034b50) throw new Error("ZIP 结构无效：文件头损坏");
+
+		const localNameLen = u16(dv, localAt + 26);
+		const localExtraLen = u16(dv, localAt + 28);
+		const dataAt = localAt + 30 + localNameLen + localExtraLen;
+		const raw = buffer.subarray(dataAt, dataAt + compSize);
+
+		let data: Uint8Array;
+		if (method === 0) data = raw;
+		else if (method === 8) data = await inflateRaw(raw);
+		else throw new Error(`ZIP 压缩方式不支持（${method}）：${name}`);
+
+		out.push({
+			name,
+			data,
+			mtime: new Date(
+				1980 + ((date >> 9) & 0x7f),
+				((date >> 5) & 0xf) - 1,
+				date & 0x1f,
+				(time >> 11) & 0x1f,
+				(time >> 5) & 0x3f,
+				(time & 0x1f) * 2,
+			),
+		});
+		at += 46 + nameLen + extraLen + commentLen;
+	}
+	return out;
+}

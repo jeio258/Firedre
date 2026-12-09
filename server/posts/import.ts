@@ -1,0 +1,186 @@
+import type { CloudflareEnv } from "../../types/env";
+import { isPublished, splitMarkdown } from "./frontmatter";
+import { upsertPost } from "./service";
+import { readZip } from "../utils/zip";
+
+export const MAX_IMPORT_FILES = 20;
+
+export interface ImportOutcome {
+	file: string;
+	slug: string;
+	status: "imported" | "overwritten" | "skipped" | "failed";
+	reason?: string;
+}
+
+export interface ImportResult {
+	imported: number;
+	overwritten: number;
+	skipped: number;
+	failed: number;
+	items: ImportOutcome[];
+}
+
+interface ImportFile {
+	name: string;
+	text: string;
+}
+
+function baseName(path: string): string {
+	const clean = path.split("/").pop() ?? path;
+	return clean.replace(/\.md$/i, "");
+}
+
+/**
+ * 文件名转 slug：保留合法字符，非法字符折叠为连字符。
+ * 结果为空时用随机 slug 兜底（与后台新建文章的生成规则一致）。
+ */
+function slugFromFilename(name: string, fallback: () => string): string {
+	const normalized = baseName(name)
+		.trim()
+		.toLowerCase()
+		.replace(/[^a-z0-9-_]+/g, "-")
+		.replace(/^-+|-+$/g, "")
+		.replace(/-{2,}/g, "-");
+	return normalized || fallback();
+}
+
+/**
+ * 导入 Markdown：按本站格式解析 frontmatter 并写入。
+ * 冲突规则：slug 已存在时，仅当该文章归属当前用户（author_id 相同，或为空且本人是站长）才覆盖，
+ * 覆盖时保留原 author_id 与原创建时间；其余情况记为 skipped，不覆盖他人文章。
+ */
+export async function importMarkdownFiles(input: {
+	env: CloudflareEnv;
+	userId: string;
+	isAdmin: boolean;
+	files: ImportFile[];
+	randomSlug: () => string;
+}): Promise<ImportResult> {
+	const { env, userId, isAdmin, files, randomSlug } = input;
+	const result: ImportResult = {
+		imported: 0,
+		overwritten: 0,
+		skipped: 0,
+		failed: 0,
+		items: [],
+	};
+
+	for (const file of files) {
+		const slug = slugFromFilename(file.name, randomSlug);
+		try {
+			const { frontmatter } = splitMarkdown(file.text);
+			if (!frontmatter.title) throw new Error("frontmatter 缺少 title");
+			if (!(frontmatter.published || frontmatter.date))
+				throw new Error("frontmatter 缺少 published/date");
+
+			const existing = await env.DB.prepare(
+				"SELECT author_id FROM posts WHERE slug = ?",
+			)
+				.bind(slug)
+				.first<{ author_id: string | null }>();
+
+			if (existing) {
+				const ownedByMe =
+					existing.author_id === userId ||
+					(existing.author_id === null && isAdmin);
+				if (!ownedByMe) {
+					result.skipped++;
+					result.items.push({
+						file: file.name,
+						slug,
+						status: "skipped",
+						reason: "同名文章属于其他作者，未覆盖",
+					});
+					continue;
+				}
+			}
+
+			await upsertPost(env, slug, file.text, userId);
+			if (existing) {
+				result.overwritten++;
+				result.items.push({ file: file.name, slug, status: "overwritten" });
+			} else {
+				result.imported++;
+				result.items.push({ file: file.name, slug, status: "imported" });
+			}
+			void isPublished;
+		} catch (error) {
+			result.failed++;
+			result.items.push({
+				file: file.name,
+				slug,
+				status: "failed",
+				reason: error instanceof Error ? error.message : "写入失败",
+			});
+		}
+	}
+
+	return result;
+}
+
+/** 从上传请求中取出待导入的 Markdown 文件（单/多文件或 zip） */
+export async function collectImportFiles(
+	request: Request,
+): Promise<{ files: ImportFile[]; error?: string }> {
+	const contentType = request.headers.get("content-type") || "";
+	const decoder = new TextDecoder();
+
+	if (contentType.includes("application/zip") || contentType.includes("application/octet-stream")) {
+		const buffer = new Uint8Array(await request.arrayBuffer());
+		if (buffer.length < 22) return { files: [], error: "文件为空或不是有效的 zip" };
+		let entries: Awaited<ReturnType<typeof readZip>>;
+		try {
+			entries = await readZip(buffer);
+		} catch (error) {
+			return {
+				files: [],
+				error: error instanceof Error ? error.message : "zip 解析失败",
+			};
+		}
+		const files = entries
+			.filter((e) => /\.md$/i.test(e.name) && !e.name.startsWith("__MACOSX/"))
+			.map((e) => ({ name: e.name, text: decoder.decode(e.data) }));
+		if (!files.length) return { files: [], error: "zip 内没有 .md 文件" };
+		return { files };
+	}
+
+	if (contentType.includes("multipart/form-data")) {
+		const form = await request.formData();
+		const files: ImportFile[] = [];
+		const uploads: File[] = [];
+		for (const value of form.getAll("files")) {
+			if (typeof value !== "string") uploads.push(value);
+		}
+		const single = form.get("file");
+		if (single && typeof single !== "string") uploads.push(single);
+
+		for (const upload of uploads) {
+			if (/\.md$/i.test(upload.name)) {
+				files.push({ name: upload.name, text: await upload.text() });
+				continue;
+			}
+			if (/\.zip$/i.test(upload.name)) {
+				const buffer = new Uint8Array(await upload.arrayBuffer());
+				let entries: Awaited<ReturnType<typeof readZip>>;
+				try {
+					entries = await readZip(buffer);
+				} catch (error) {
+					return {
+						files: [],
+						error: error instanceof Error ? error.message : "zip 解析失败",
+					};
+				}
+				for (const entry of entries) {
+					if (!/\.md$/i.test(entry.name) || entry.name.startsWith("__MACOSX/"))
+						continue;
+					files.push({ name: entry.name, text: decoder.decode(entry.data) });
+				}
+			}
+		}
+
+		if (!files.length) return { files: [], error: "没有可导入的 .md 或 .zip 文件" };
+		return { files };
+	}
+
+	return { files: [], error: "不支持的请求类型" };
+}
