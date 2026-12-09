@@ -147,6 +147,7 @@ onMountAsync(async () => {
 		enableLabel="启用相册页"
 		title="相册"
 		titleField="title"
+		descField="description"
 	/>
 
 	{#if loading}

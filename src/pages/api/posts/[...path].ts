@@ -145,7 +145,8 @@ export const PUT: APIRoute = async ({ params, request }) => {
 				// 新建时记录归属；已有文章更新不传（DO UPDATE 不改 author_id）
 				const authorId = owner ? undefined : (actor.user?.id ?? null);
 				const result = await upsertPost(cfEnv, slug, body, authorId);
-				return json({ ok: true, ...result });
+				// 写操作成功响应不可缓存（json 默认 200 走 public, max-age=60）
+				return json({ ok: true, ...result }, 200, "private");
 			} catch (error) {
 				return fromServiceError(error);
 			}
@@ -174,7 +175,8 @@ export const DELETE: APIRoute = async ({ params, request }) => {
 			try {
 				const ok = await deletePost(cfEnv, slug);
 				if (!ok) return notFound("文章不存在");
-				return json({ ok: true });
+				// 写操作成功响应不可缓存
+				return json({ ok: true }, 200, "private");
 			} catch (error) {
 				return fromServiceError(error);
 			}

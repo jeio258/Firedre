@@ -4,7 +4,8 @@ import { chunkArray, uniqueNonEmpty } from "../utils/collections";
 import { UserError } from "../utils/userError";
 
 // 口令静态保护：以 SESSION_SECRET 派生密钥做 AES-GCM 加密后落库，
-// D1 数据单独泄露不再直接暴露口令；历史明文值兼容读取（前缀区分），无 secret 时回退明文。
+// D1 数据单独泄露不再直接暴露口令；历史明文值兼容读取（前缀区分），无 secret 时拒绝明文：
+// 写入直接报错（不降级落库），读取按“已上锁”处理。
 const CIPHER_PREFIX = "enc1:";
 
 // 解密失败哨兵（密钥缺失/密文损坏）：读取方按“已上锁”处理，避免静默放行
@@ -117,6 +118,12 @@ async function decryptPassword(
 	}
 }
 
+/**
+ * 读取相册口令（解密后）。返回非空值即代表 album_passwords 存在该相册的口令行，
+ * 这也是「相册是否上锁」的唯一判据（统一由 sanitize.ts 的 isAlbumLocked 判定）；
+ * albums.encrypted / frontmatter.encrypted 只是装饰性元数据，不参与锁门判定。
+ * 解密失败返回 ALBUM_PASSWORD_DECRYPT_FAILED 哨兵（非空 → 视为已上锁）。
+ */
 export async function getAlbumPassword(
 	env: CloudflareEnv,
 	slug: string,

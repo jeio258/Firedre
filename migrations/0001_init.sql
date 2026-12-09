@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS posts (
   minutes INTEGER NOT NULL DEFAULT 0,
   r2_key TEXT NOT NULL,
   pin_order INTEGER NOT NULL DEFAULT 0,
+  author_id TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -36,6 +37,8 @@ CREATE INDEX IF NOT EXISTS idx_posts_published_pin_order
 -- 全量文章元数据（allPostMeta）：WHERE published=1 ORDER BY date DESC
 CREATE INDEX IF NOT EXISTS idx_posts_published_date
   ON posts (published, date DESC);
+-- 文章归属（作者隔离）：非站长作者只能见/改/删自己的文章
+CREATE INDEX IF NOT EXISTS idx_posts_author ON posts(author_id);
 
 -- trigram 分词：中文按 3 字符滑窗索引，任意位置子串可命中；
 -- 2 字查询 MATCH 命中为 0 是 FTS5 硬限制，由 searchPosts 的 LIKE 通道兜底
@@ -170,19 +173,6 @@ CREATE INDEX IF NOT EXISTS idx_album_photos_album_slug
 -- 相册照片加载（loadPhotos）：WHERE album_slug=? ORDER BY sort_order ASC, id ASC
 CREATE INDEX IF NOT EXISTS idx_album_photos_album_sort
   ON album_photos (album_slug, sort_order, id);
-
--- ========== 后台管理员 ==========
-CREATE TABLE IF NOT EXISTS admin_users (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  username TEXT UNIQUE NOT NULL,
-  password_hash TEXT NOT NULL,
-  enabled INTEGER NOT NULL DEFAULT 1,
-  created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
-);
-
--- 单管理员模型：并发下杜绝多管理员
-CREATE UNIQUE INDEX IF NOT EXISTS idx_admin_users_singleton ON admin_users((1));
 
 -- ========== 站点外链（导航栏 / footer / 资料卡 / 打赏） ==========
 CREATE TABLE IF NOT EXISTS site_links (

@@ -145,6 +145,20 @@ function emptyObjectPatch(current: unknown): Record<string, null> {
 	return Object.fromEntries(keys.map((k) => [k, null]));
 }
 
+/**
+ * 对象字段清空的键全集补丁：服务端最新值与本地快照取并集后逐个置 null。
+ * 多标签页并发时，其它标签页新增的键只存在于服务端最新值里；本地快照补齐历史键。
+ */
+function objectClearPatch(
+	serverValue: unknown,
+	baselineValue: unknown,
+): Record<string, null> {
+	return {
+		...emptyObjectPatch(serverValue),
+		...emptyObjectPatch(baselineValue),
+	};
+}
+
 function clearedValue(group: string, field: Field, current: unknown): unknown {
 	if (field.type === "json" || field.type === "records") {
 		return (field.objectFields?.length ?? 0) > 0
@@ -170,10 +184,59 @@ function cloneData(
 	>;
 }
 
+/** 「清空」判定：空串 / NaN；对象字段被编辑器清空后也是空串 */
+function isCleared(v: unknown): boolean {
+	return (
+		v === "" || v == null || (typeof v === "number" && !Number.isFinite(v))
+	);
+}
+
+/** 对象型字段（json/records + objectFields）清空时需逐键送 null，而非空数组 */
+function isObjectField(field: Field): boolean {
+	return (
+		(field.type === "json" || field.type === "records") &&
+		(field.objectFields?.length ?? 0) > 0
+	);
+}
+
+/**
+ * 保存前重新拉取该组服务端当前值：对象字段的旧键全集必须以服务端为准。
+ * 多标签页并发时本地 baseline 会漏掉其它标签页新增的键，只按快照置 null 清不干净。
+ * 拉取失败返回 null，降级用本地快照（不阻断本次保存）。
+ */
+async function fetchLatestGroup(
+	group: string,
+): Promise<Record<string, unknown> | null> {
+	try {
+		return await apiJson<Record<string, unknown>>(
+			`/api/settings/?group=${encodeURIComponent(group)}`,
+		);
+	} catch {
+		return null;
+	}
+}
+
 async function save() {
 	saving = true;
 	message = "";
 	try {
+		// 只有被清空的对象型字段才需要最新服务端值；先按组并发拉取，避免串行往返
+		const freshGroups = new Set<string>();
+		for (const g of GROUPS) {
+			const row = data[g.key];
+			if (!row) continue;
+			for (const f of g.fields) {
+				if (!(f.name in row)) continue;
+				if (isObjectField(f) && isCleared(row[f.name])) freshGroups.add(g.key);
+			}
+		}
+		const latestByGroup = new Map<string, Record<string, unknown> | null>();
+		await Promise.all(
+			[...freshGroups].map(async (key) => {
+				latestByGroup.set(key, await fetchLatestGroup(key));
+			}),
+		);
+
 		const out: Record<string, Record<string, unknown>> = {};
 
 		for (const g of GROUPS) {
@@ -183,13 +246,20 @@ async function save() {
 				const v = payload[f.name];
 				// 清空（空串 / NaN）必须真的落到存储上，不能按缺失键丢弃——
 				// 那样旧值会原样留在库里，用户却以为已清空
-				const cleared =
-					v === "" ||
-					v == null ||
-					(typeof v === "number" && !Number.isFinite(v));
-				if (cleared) {
-					// 对象型字段被编辑器清空后 data 里只剩空串，旧键只在上一次加载/保存的快照里，
-					// 必须用它生成 null 补丁，否则 json_patch 会保留库里的旧键
+				if (isCleared(v)) {
+					if (isObjectField(f)) {
+						// 键全集 = 服务端最新值 ∪ 本地快照；任一来源不可解析时
+						// emptyObjectPatch 会给占位键，保证 json_patch 把旧值整体替换为空对象
+						payload[f.name] = clearedValue(
+							g.key,
+							f,
+							objectClearPatch(
+								latestByGroup.get(g.key)?.[f.name],
+								baseline[g.key]?.[f.name],
+							),
+						);
+						continue;
+					}
 					const source = v === "" ? (baseline[g.key]?.[f.name] ?? v) : v;
 					const next = clearedValue(g.key, f, source);
 					if (next !== undefined) payload[f.name] = next;

@@ -9,6 +9,45 @@ import type {
 } from "../../types/album";
 import { FRONTMATTER_RE } from "../utils/frontmatter";
 
+// 由 buildAlbumPayload 负责重建的键：值以规范化结果为准，不参与「未知键原样保留」
+const ALBUM_MANAGED_KEYS = new Set([
+	"layout",
+	"title",
+	"source",
+	"date",
+	"cover",
+	"desc",
+	"location",
+	"tags",
+	"comment",
+	"encrypted",
+	"webdav",
+	"photos",
+	// 口令只存 album_passwords（加密），绝不写回文件
+	"password",
+]);
+
+// 原型污染入口：任何来源都不落盘、不拷入结果对象
+const FORBIDDEN_FRONTMATTER_KEYS = new Set([
+	"__proto__",
+	"constructor",
+	"prototype",
+]);
+
+/** 白名单外字段（客户端提交的扩展键）：保存时合并保留，不重建丢弃 */
+function pickExtraFrontmatter(
+	raw: Record<string, unknown>,
+): Record<string, unknown> {
+	const extras: Record<string, unknown> = {};
+	for (const [key, value] of Object.entries(raw)) {
+		if (ALBUM_MANAGED_KEYS.has(key) || FORBIDDEN_FRONTMATTER_KEYS.has(key))
+			continue;
+		if (value === undefined) continue;
+		extras[key] = value;
+	}
+	return extras;
+}
+
 function normalizePhoto(raw: Record<string, unknown>): AlbumPhoto {
 	const type =
 		raw.type === "video" || raw.type === "image" ? raw.type : undefined;
@@ -90,7 +129,9 @@ export function normalizeAlbumFrontmatter(
 		source,
 		webdav,
 		photos,
-	};
+		// 白名单外字段随规范化结果带出：后台回显后可原样回写，保存不丢扩展键
+		...pickExtraFrontmatter(raw),
+	} as AlbumDetailFrontmatter & { layout?: string };
 }
 
 export function normalizeHubFrontmatter(
@@ -124,11 +165,9 @@ export function toAlbumSummary(
 		date: frontmatter.date || "",
 		cover: frontmatter.cover,
 		desc: frontmatter.desc,
-		// 加密相册不对外泄露照片数量（避免信息泄漏），count 置 undefined
-		count:
-			isWebDav || frontmatter.encrypted
-				? undefined
-				: photos.length || undefined,
+		// 加密相册不向外泄露照片数量（避免信息泄漏），count 置 undefined；
+		// 是否上锁由调用方按口令记录判定（isAlbumLocked），不在此处看 encrypted 标记
+		count: isWebDav ? undefined : photos.length || undefined,
 		location: frontmatter.location,
 		tags: Array.isArray(frontmatter.tags) ? frontmatter.tags : undefined,
 		encrypted: !!frontmatter.encrypted,
@@ -140,6 +179,9 @@ function buildAlbumPayload(
 	frontmatter: AlbumDetailFrontmatter & { layout?: string },
 ) {
 	const payload: Record<string, unknown> = {
+		// 合并而非按白名单重建：客户端提交的未知键原样保留（不丢扩展字段），
+		// 仅过滤由本函数重建的管理键、口令与原型污染危险键
+		...pickExtraFrontmatter(frontmatter as unknown as Record<string, unknown>),
 		layout: "gallery-album",
 		title: frontmatter.title || "",
 		source: frontmatter.source || "local",

@@ -28,7 +28,7 @@ beforeEach(() => {
 function testEnv(): UserSessionEnv {
 	return {
 		DB: makeD1(db),
-		USER_SESSION_SECRET: SECRET,
+		SESSION_SECRET: SECRET,
 	} as unknown as UserSessionEnv;
 }
 
@@ -85,7 +85,7 @@ describe("用户会话签发与校验", () => {
 		const token = await createSessionToken(id, "user", testEnv());
 		const otherEnv = {
 			DB: makeD1(db),
-			USER_SESSION_SECRET: "another-secret-0123456789abcdef",
+			SESSION_SECRET: "another-secret-0123456789abcdef",
 		} as unknown as UserSessionEnv;
 
 		expect(await getSessionPayload(token, otherEnv)).toBeNull();

@@ -7,10 +7,14 @@ import {
 	sendViaBrevo,
 	stripHtmlForLog,
 } from "./brevo";
-import { sendViaSmtp } from "./smtp";
+import { resolveSmtpSecure, sendViaSmtp } from "./smtp";
 
 export * from "./brevo";
-export { sendViaSmtp } from "./smtp";
+export {
+	parseSmtpSecure,
+	resolveSmtpSecure,
+	sendViaSmtp,
+} from "./smtp";
 
 export type MailProvider = "smtp" | "brevo" | "none";
 
@@ -47,12 +51,8 @@ export function describeMailConfig(env: MailEnv): MailConfigSummary {
 	const host = env.SMTP_HOST?.trim() || null;
 	const rawPort = Number(env.SMTP_PORT || 465);
 	const port = provider === "smtp" && Number.isFinite(rawPort) ? rawPort : null;
-	const secure =
-		port === null
-			? null
-			: env.SMTP_SECURE
-				? env.SMTP_SECURE.trim() === "true"
-				: port === 465;
+	// 与 sendViaSmtp 共用同一判定：SMTP_SECURE 显式覆盖优先，否则 465 隐式 TLS
+	const secure = port === null ? null : resolveSmtpSecure(env, port);
 	const userSet = Boolean(env.SMTP_USER?.trim());
 	const passSet = Boolean(env.SMTP_PASS);
 	const from = parseMailFrom(env.MAIL_FROM).email || null;
@@ -91,7 +91,7 @@ const MAIL_ERROR_HINTS: Array<[RegExp, string]> = [
 	],
 	[
 		/timeout|ETIMEDOUT|ECONNREFUSED|ECONNRESET|Connection/i,
-		"SMTP 连接失败：核对 SMTP_HOST/SMTP_PORT（465 配 SMTP_SECURE=true，587 走 STARTTLS）与网络出口",
+		"SMTP 连接失败：核对 SMTP_HOST/SMTP_PORT（默认 465 隐式 TLS、587 STARTTLS，可用 SMTP_SECURE=true/false 显式指定）与网络出口",
 	],
 	[
 		/5[05][03]|Mail from|Sender|sender/i,
@@ -105,7 +105,10 @@ export function explainMailError(raw: string): string {
 }
 
 /**
- * 发送邮件。失败重试 1 次，绝不抛出。
+ * 发送邮件。绝不抛出。
+ * SMTP 通道失败时最多尝试 4 次：未显式设置 SMTP_SECURE 时在 SMTP_PORT 与互补端口间轮换
+ * （587 配 465、其余配 587，换一条出站路径），显式设置时原地重试；
+ * 每次尝试的 TLS 方式都由 resolveSmtpSecure 判定，与后台摘要同源。
  * - ENVIRONMENT 非 prod：只打日志（含验证链接），便于本地取链接；
  * - 未配置任何 provider：同样只打日志并返回 ok；
  * - 生产：按 MAIL_PROVIDER（默认按凭据推断）走 SMTP 或 Brevo。

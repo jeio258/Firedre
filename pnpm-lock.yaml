@@ -89,9 +89,6 @@ importers:
       pako:
         specifier: ^3.0.1
         version: 3.0.1
-      pinyin-pro:
-        specifier: ^3.29.3
-        version: 3.29.3
       qrcode:
         specifier: ^1.5.4
         version: 1.5.4
@@ -4965,9 +4962,6 @@ packages:
   pify@5.0.0:
     resolution: {integrity: sha512-eW/gHNMlxdSP6dmG6uJip6FXN0EQBwm2clYYd8Wul42Cwu/DK8HEftzsapcNdYe2MfLiIwZqsDk2RDEsTE79hA==}
     engines: {node: '>=10'}
-
-  pinyin-pro@3.29.3:
-    resolution: {integrity: sha512-+UU9bx6vfDw8amOJGHm0TE0rdQl8VPylsDWviQ5OOQ3e+on1xRP4OqDbiDuMT5OISgvfl/Y6ez1BBRaIP80GLQ==}
 
   pkg-dir@4.2.0:
     resolution: {integrity: sha512-HRDzbaKjC+AOWVXxAU/x54COGeIv9eb+6CkDSQoNTt4XyWoIJvuPsXizxu/Fr23EiekbtZwmh1IcIG/l/a10GQ==}
@@ -11429,8 +11423,6 @@ snapshots:
   pify@2.3.0: {}
 
   pify@5.0.0: {}
-
-  pinyin-pro@3.29.3: {}
 
   pkg-dir@4.2.0:
     dependencies:

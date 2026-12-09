@@ -1,32 +1,13 @@
 <script lang="ts">
-import { pinyin } from "pinyin-pro";
 import { onDestroy, onMount, tick } from "svelte";
 import { apiJson } from "@/lib/adminApi";
+import { randomSlug } from "@/lib/slug";
 import { clearDraft, getDraft } from "@/lib/adminDrafts";
 import { type AdminEditor, createAdminEditor } from "@/lib/adminEditor";
 import { registerSaveAll } from "@/lib/adminSave";
 import { invalidate } from "@/lib/adminViewCache";
 import { onMountAsync } from "@/utils/svelte-mount";
 import Switch from "./Switch.svelte";
-
-function slugifyTitle(title: string): string {
-	if (!title) return "";
-	const segments = title.split(/([\u4e00-\u9fa5]+)/).filter(Boolean);
-	const parts: string[] = [];
-	for (const seg of segments) {
-		if (/^[\u4e00-\u9fa5]+$/.test(seg)) {
-			const py = pinyin(seg, { toneType: "none", type: "array" });
-			parts.push(py.join("-"));
-		} else {
-			const cleaned = seg
-				.toLowerCase()
-				.replace(/[^a-z0-9]+/g, "-")
-				.replace(/^-+|-+$/g, "");
-			if (cleaned) parts.push(cleaned);
-		}
-	}
-	return parts.filter(Boolean).join("-").replace(/-{2,}/g, "-");
-}
 
 // categories/tags 在后端可能是数组、JSON 串（D1 列）或逗号串（旧 frontmatter），
 // 与服务端 normalizeTags 同口径归一为去空字符串数组
@@ -322,6 +303,7 @@ function buildFrontmatter(): Record<string, unknown> {
 }
 
 async function save(targetDraft: boolean) {
+	if (isNew && !slug) slug = randomSlug();
 	saving = true;
 	message = "";
 	draft = targetDraft;
@@ -509,7 +491,8 @@ onDestroy(() => {
 				placeholder="文章标题（必填）"
 				bind:value={title}
 				oninput={() => {
-					if (isNew && !slugManuallyEdited) slug = slugifyTitle(title);
+					// 标题改动只在 slug 为空时补一次随机值，避免每次输入都换 slug
+					if (isNew && !slugManuallyEdited && !slug) slug = randomSlug();
 				}}
 			/>
 			<textarea id="md-editor" class="pe-editor"></textarea>

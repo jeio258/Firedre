@@ -20,7 +20,6 @@ export const USER_SESSION_MAX_AGE = 60 * 60 * 24 * 30; // 30 天
 export const ADMIN_SESSION_TTL = 60 * 60 * 4; // 管理员 4 小时
 
 export interface UserAuthEnv {
-	USER_SESSION_SECRET?: string;
 	SESSION_SECRET?: string;
 }
 
@@ -52,34 +51,25 @@ export function sessionMaxAge(role: string): number {
 // 本地 dev 的 env 只注入 DB/BUCKET/SESSION_SECRET，其余变量由 loadAdminEnv 灌进 process.env
 function readInjectedSecret(env?: UserSessionEnv): string | undefined {
 	const e = env as UserAuthEnv | undefined;
-	const own = e?.USER_SESSION_SECRET?.trim();
+	const own = e?.SESSION_SECRET?.trim();
 	if (own) return own;
 
 	let fromProcess = "";
 	if (typeof process !== "undefined" && process.env) {
 		loadAdminEnv();
-		fromProcess = process.env.USER_SESSION_SECRET?.trim() || "";
+		fromProcess = process.env.SESSION_SECRET?.trim() || "";
 	}
-	if (fromProcess) return fromProcess;
-
-	// 回退旧密钥：加域前缀隔离，避免与 admin_session 的签名输入重合
-	const legacy =
-		e?.SESSION_SECRET?.trim() ||
-		(typeof process !== "undefined" && process.env
-			? process.env.SESSION_SECRET?.trim()
-			: "") ||
-		"";
-	return legacy ? `user-session:v1:${legacy}` : undefined;
+	return fromProcess || undefined;
 }
 
 export function getUserSecret(env?: UserSessionEnv): string {
 	const secret = readInjectedSecret(env);
 	if (!secret) {
 		throw new Error(
-			"USER_SESSION_SECRET 未配置。该密钥是前台用户会话签名密钥，用户无法登录。请在 Cloudflare Secrets 中设置 USER_SESSION_SECRET。",
+			"SESSION_SECRET 未配置。该密钥用于会话签名与相册口令加密，缺失时无法登录。请在 Cloudflare Secrets 中设置 SESSION_SECRET。",
 		);
 	}
-	return secret;
+	return `user-session:v1:${secret}`;
 }
 
 function getUserSecretQuietly(env?: UserSessionEnv): string | null {

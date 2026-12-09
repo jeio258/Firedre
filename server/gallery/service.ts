@@ -31,16 +31,23 @@ import {
 	getAlbumPasswordsMap,
 	setAlbumPassword,
 } from "./password";
+import { isAlbumLocked } from "./sanitize";
 import { getAlbumWebDavConfig } from "./webdavConfig";
 
 function summarizeAlbum(
 	slug: string,
 	frontmatter: AlbumDetailFrontmatter,
-	hasPassword: boolean,
+	albumPassword: string | undefined,
 ): AlbumSummary {
 	const summary = toAlbumSummary(slug, frontmatter);
-	if (hasPassword) {
-		summary.encrypted = true;
+	// 加密状态由口令记录推导（统一判定：isAlbumLocked），encrypted 标记只是装饰性元数据
+	const locked = isAlbumLocked({
+		slug,
+		hasPasswordRecord: Boolean(albumPassword),
+		encryptedFlag: frontmatter.encrypted,
+	});
+	summary.encrypted = locked;
+	if (locked) {
 		summary.cover = undefined;
 		summary.count = undefined;
 	}
@@ -71,11 +78,7 @@ async function loadAlbumSummary(
 		albumMap.get(slug),
 	);
 	if (!frontmatter) return null;
-	return summarizeAlbum(
-		slug,
-		frontmatter,
-		(passwordMap.get(slug) ?? "") !== "",
-	);
+	return summarizeAlbum(slug, frontmatter, passwordMap.get(slug));
 }
 
 export async function getGalleryHub(
@@ -103,11 +106,7 @@ export async function getGalleryHub(
 				albumMap.get(slug),
 			);
 			if (!frontmatter) return null;
-			return summarizeAlbum(
-				slug,
-				frontmatter,
-				(passwordMap.get(slug) ?? "") !== "",
-			);
+			return summarizeAlbum(slug, frontmatter, passwordMap.get(slug));
 		}),
 	);
 	const summaries: AlbumSummary[] = resolved.filter(
@@ -168,10 +167,15 @@ export async function unlockGalleryAlbum(
 	const detail = await getGalleryAlbum(env, slug);
 	if (!detail) return { ok: false };
 
-	const expected = await getAlbumPassword(env, slug);
-	if (!expected) return { ok: true, photos: detail.frontmatter.photos || [] };
+	const albumPassword = await getAlbumPassword(env, slug);
+	const locked = isAlbumLocked({
+		slug,
+		hasPasswordRecord: Boolean(albumPassword),
+		encryptedFlag: detail.frontmatter.encrypted,
+	});
+	if (!locked) return { ok: true, photos: detail.frontmatter.photos || [] };
 
-	if (!constantTimeEqual(password, expected)) return { ok: false };
+	if (!constantTimeEqual(password, albumPassword)) return { ok: false };
 
 	return { ok: true, photos: detail.frontmatter.photos || [] };
 }
@@ -457,7 +461,7 @@ export async function getAlbumWebDavConfigFromR2(
 					username: d1?.username || album.frontmatter.webdav?.username,
 				}
 			: {}),
-		encrypted: album.frontmatter.encrypted === true,
+		encrypted: album.frontmatter.encrypted === true, // 装饰性标记，锁门判定由 isAlbumLocked 以 albumPassword 为准
 		// 解密失败哨兵保持非空：消费方据此判定「已上锁」并拒绝，不再塌陷为 undefined
 		albumPassword: albumPassword || undefined,
 	};

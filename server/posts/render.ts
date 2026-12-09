@@ -1,12 +1,81 @@
-import { defaultsLocals, getSiteConfig } from "@shared/config/runtime";
+import { getSiteConfig } from "@shared/config/runtime";
+import { settingsDefaults } from "@shared/config/settings-defaults";
 import type { WikiLinkResolver } from "@shared/plugins/remark-wiki-link-runtime";
 // biome-ignore lint/suspicious/noShadowRestrictedNames: 沿用 mdast-util-toString 原名
 import { toString } from "mdast-util-to-string";
 import { visit } from "unist-util-visit";
 import type { MarkdownHeading } from "../../types/posts";
+import { mergeSettings } from "../settings/merge";
+import { SETTING_GROUPS } from "../settings/service";
+import { ISOLATE_CACHE_TTL_MS } from "../utils/isolateCache";
 import { rehypeSanitizeDangerous } from "./sanitize";
 
-const siteConfig = getSiteConfig(defaultsLocals);
+type SiteConfig = ReturnType<typeof getSiteConfig>;
+
+/** middleware 写入的 isolate 设置缓存槽（server/utils/isolateCache）；渲染链只读、不触发刷新 */
+const SETTINGS_CACHE_SLOT = "middleware.settings";
+const ISOLATE_CACHE_STORE = "__FIREDRE_ISOLATE_CACHES__";
+
+interface CachedSettingsEntry {
+	version: string;
+	value: Record<string, Record<string, unknown>>;
+	at: number;
+}
+
+interface RenderRuntimeConfig {
+	siteConfig: SiteConfig;
+	/** 影响 Markdown 产物的设置指纹：变化即需重建 processor / 失效 Markdown 缓存 */
+	revision: string;
+}
+
+const settingsCacheStore = globalThis as unknown as Record<
+	string,
+	Record<string, CachedSettingsEntry> | undefined
+>;
+
+let resolvedRuntime: { key: string; config: RenderRuntimeConfig } | null = null;
+
+/** 与 middleware 同源：设置版本命中且未过期才复用，否则回落运行时默认值 */
+function freshSettingsEntry(): CachedSettingsEntry | undefined {
+	const entry = settingsCacheStore[ISOLATE_CACHE_STORE]?.[SETTINGS_CACHE_SLOT];
+	if (!entry) return undefined;
+	return Date.now() - entry.at < ISOLATE_CACHE_TTL_MS ? entry : undefined;
+}
+
+/** 只取真正进入 Markdown 产物的字段，避免无关设置变化导致 processor 重建 */
+function renderRevision(siteConfig: SiteConfig): string {
+	return JSON.stringify([
+		siteConfig.site_url,
+		siteConfig.post.rehypeCallouts?.theme ?? "",
+		siteConfig.imageOptimization?.noReferrerDomains ?? [],
+	]);
+}
+
+/**
+ * 渲染链的请求运行时设置：读 middleware 已写入的 isolate 设置缓存（零 D1 查询），
+ * 缓存缺失/过期时以 settingsDefaults 兜底。
+ * 与请求无关的模块级快照会让后台修改（callout 主题 / no-referrer 域名 / site_url）永不生效。
+ */
+export function getRenderRuntimeConfig(): RenderRuntimeConfig {
+	const entry = freshSettingsEntry();
+	const key = entry ? `${entry.version}@${entry.at}` : "defaults";
+	if (resolvedRuntime?.key === key) return resolvedRuntime.config;
+
+	const settings = entry
+		? mergeSettings(
+				settingsDefaults as unknown as Record<string, Record<string, unknown>>,
+				entry.value,
+				new Set<string>(SETTING_GROUPS),
+			)
+		: (settingsDefaults as unknown as Record<string, unknown>);
+	const siteConfig = getSiteConfig({ settings });
+	const config: RenderRuntimeConfig = {
+		siteConfig,
+		revision: renderRevision(siteConfig),
+	};
+	resolvedRuntime = { key, config };
+	return config;
+}
 
 // 重型 markdown 依赖链（unified + remark/rehype + markdown-preset + katex/mhchem）**不再顶层静态导入**，
 // 改为 buildProcessor 内按需 `await import()`：避免它们进入 Worker 冷启动求值（曾致 CPU 超限 1102）。
@@ -131,6 +200,7 @@ interface UnifiedProcessor {
 async function buildProcessor(
 	resolveWikiLink: WikiLinkResolver | null,
 	features: Required<MarkdownFeatureFlags>,
+	siteConfig: SiteConfig,
 ) {
 	const [
 		{ unified },
@@ -195,9 +265,9 @@ async function buildProcessor(
 }
 
 // unified processor 建链成本 15–26ms；插件注册后无请求级可变状态，按身份复用。
-// 无解析器（多数页面）按 5 个特性位分桶（至多 32 种组合）；有解析器（文章
+// 无解析器（多数页面）按 5 个特性位 + 渲染设置指纹分桶；有解析器（文章
 // wiki-link）解析器是模块级闭包（buildWikiLinkResolver 每次新建），用 WeakMap
-// 以身份为键避免请求泄漏，桶内再按特性位分桶。
+// 以身份为键避免请求泄漏，桶内再按特性位 + 设置指纹分桶。
 const featureKey = (features: Required<MarkdownFeatureFlags>) =>
 	[
 		features.math ? 1 : 0,
@@ -206,22 +276,38 @@ const featureKey = (features: Required<MarkdownFeatureFlags>) =>
 		features.diagrams ? 1 : 0,
 		features.github ? 1 : 0,
 	].join("");
+// 设置指纹会随后台修改增加新桶，限制桶数量避免长期留存已废弃的 processor
+const MAX_PROCESSOR_BUCKETS = 48;
 const featureProcessors = new Map<string, Promise<UnifiedProcessor>>();
 const resolverProcessors = new WeakMap<
 	object,
 	Map<string, Promise<UnifiedProcessor>>
 >();
 
+function rememberProcessor(
+	buckets: Map<string, Promise<UnifiedProcessor>>,
+	key: string,
+	value: Promise<UnifiedProcessor>,
+): void {
+	buckets.set(key, value);
+	while (buckets.size > MAX_PROCESSOR_BUCKETS) {
+		const oldest = buckets.keys().next().value;
+		if (oldest === undefined) break;
+		buckets.delete(oldest);
+	}
+}
+
 function getProcessor(
 	resolveWikiLink: WikiLinkResolver | null,
 	features: Required<MarkdownFeatureFlags>,
+	config: RenderRuntimeConfig,
 ): Promise<UnifiedProcessor> {
-	const key = featureKey(features);
+	const key = `${featureKey(features)}::${config.revision}`;
 	if (!resolveWikiLink) {
 		let cached = featureProcessors.get(key);
 		if (!cached) {
-			cached = buildProcessor(null, features);
-			featureProcessors.set(key, cached);
+			cached = buildProcessor(null, features, config.siteConfig);
+			rememberProcessor(featureProcessors, key, cached);
 		}
 		return cached;
 	}
@@ -232,8 +318,8 @@ function getProcessor(
 	}
 	let cached = buckets.get(key);
 	if (!cached) {
-		cached = buildProcessor(resolveWikiLink, features);
-		buckets.set(key, cached);
+		cached = buildProcessor(resolveWikiLink, features, config.siteConfig);
+		rememberProcessor(buckets, key, cached);
 	}
 	return cached;
 }
@@ -253,6 +339,7 @@ export async function renderMarkdown(
 	const processor = await getProcessor(
 		options.resolveWikiLink ?? null,
 		features,
+		getRenderRuntimeConfig(),
 	);
 	const data: Record<string, unknown> = {
 		frontmatter: options.frontmatter ?? {},

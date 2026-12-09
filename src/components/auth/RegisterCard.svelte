@@ -8,13 +8,11 @@ import Turnstile from "./Turnstile.svelte";
 type Mode = "loading" | "setup" | "normal" | "closed" | "code" | "error";
 
 let mode = $state<Mode>("loading");
-let hasLegacyAdmin = $state(false);
 
 let name = $state("");
 let email = $state("");
 let password = $state("");
 let confirmPassword = $state("");
-let legacyPassword = $state("");
 let error = $state("");
 let loading = $state(false);
 let turnstileToken = $state("");
@@ -50,7 +48,6 @@ onMount(async () => {
 		});
 		if (!resp.ok) throw new Error(`setup-status ${resp.status}`);
 		const data = await resp.json();
-		hasLegacyAdmin = Boolean(data?.hasLegacyAdmin);
 		// 初始化优先于注册开关：站点尚无用户时必须允许创建站长，否则永远进不去后台
 		if (data?.needsSetup) {
 			mode = "setup";
@@ -83,9 +80,6 @@ async function submit(event: SubmitEvent) {
 				email: email.trim(),
 				password,
 				turnstileToken,
-				...(mode === "setup" && hasLegacyAdmin
-					? { legacyPassword }
-					: undefined),
 			}),
 		});
 		const data = await resp.json().catch(() => ({}));
@@ -376,22 +370,6 @@ async function resend() {
 				/>
 			</label>
 
-			{#if mode === "setup" && hasLegacyAdmin}
-				<label class="block">
-					<span class="block text-sm text-75 mb-1.5">原管理员密码</span>
-					<input
-						type="password"
-						autocomplete="current-password"
-						required
-						bind:value={legacyPassword}
-						class={inputClass}
-						placeholder="用于认领旧后台账号"
-					/>
-					<span class="block text-xs text-50 mt-1.5">
-						检测到旧版管理员账号，需验证原密码以完成认领
-					</span>
-				</label>
-			{/if}
 
 			<Turnstile bind:this={turnstileRef} bind:token={turnstileToken} action="signup" />
 

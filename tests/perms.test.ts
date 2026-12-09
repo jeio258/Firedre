@@ -25,7 +25,7 @@ let db: DatabaseSync;
 const env = () =>
 	({
 		DB: makeD1(db),
-		USER_SESSION_SECRET: "test-user-secret",
+		SESSION_SECRET: "test-user-secret",
 		SESSION_SECRET: "test-admin-secret",
 	}) as unknown as CloudflareEnv;
 

@@ -2,7 +2,6 @@
 
 import type { CloudflareEnv } from "../../../types/env";
 import { describeMailConfig } from "../../mail";
-import { hasAdminRole } from "../adminSession";
 import { getRequestClientIp } from "../loginRateLimit";
 import {
 	bootstrapOwner,
@@ -21,7 +20,7 @@ export type AccountEnv = CloudflareEnv & RegisterEnv;
 export interface AccountResult {
 	status?: number;
 	body: unknown;
-	/** 可返回多条 Set-Cookie（如登出同时清理 user_session 与历史 admin_session） */
+	/** 可返回多条 Set-Cookie */
 	cookie?: string | string[];
 	noStore?: boolean;
 	cache?: "list" | "default" | "private";
@@ -82,8 +81,6 @@ export async function getSetupStatus(db: D1Database): Promise<AccountResult> {
 	return {
 		body: {
 			needsSetup: await needsSetup(db),
-			// 字段名沿用前端契约，语义已改为 users.role='admin'（不再读 admin_users）
-			hasLegacyAdmin: await hasAdminRole(db),
 			allowRegistration: await isRegistrationAllowed(db),
 		},
 		cache: "private",
@@ -103,7 +100,6 @@ export async function registerAccount(input: {
 		name?: string;
 		password?: string;
 		turnstileToken?: string;
-		legacyPassword?: string;
 	} | null;
 	if (!body) return { status: 400, body: { message: "请求体格式错误" } };
 
@@ -128,9 +124,6 @@ export async function registerAccount(input: {
 				email: String(body.email || ""),
 				name: String(body.name || ""),
 				password: String(body.password || ""),
-				legacyPassword: body.legacyPassword
-					? String(body.legacyPassword)
-					: undefined,
 			},
 			new URL(request.url).origin,
 			await siteNameOf(db),

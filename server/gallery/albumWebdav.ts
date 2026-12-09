@@ -15,6 +15,7 @@ import {
 	resolveWebDavConfig,
 } from "./albumWebdavEnv";
 import { ALBUM_PASSWORD_DECRYPT_FAILED } from "./password";
+import { isAlbumLocked } from "./sanitize";
 
 export class AlbumAccessDeniedError extends UserError {}
 
@@ -209,9 +210,14 @@ export async function handleAlbumWebDavList(
 	const config = await resolveWebDavConfig(body.slug, options);
 
 	assertAlbumPasswordReadable(config.albumPassword);
+	// 上锁判定唯一入口：只看 album_passwords 是否有口令行，encrypted 标记仅装饰
+	const locked = isAlbumLocked({
+		slug: body.slug,
+		hasPasswordRecord: Boolean(config.albumPassword),
+		encryptedFlag: config.encrypted,
+	});
 	assertAlbumAccess({
-		// 以相册的加密标记为准：口令行缺失时 Boolean(albumPassword) 会误判为公开
-		encrypted: config.encrypted || Boolean(config.albumPassword),
+		encrypted: locked,
 		password: config.albumPassword,
 		accessPassword: body.accessPassword,
 	});
@@ -235,8 +241,14 @@ export async function handleAlbumWebDavFile(
 	const config = await resolveWebDavConfig(slug, options);
 
 	assertAlbumPasswordReadable(config.albumPassword);
+	// 与列表接口同一判定入口：口令行不存在即未上锁，不再看 encrypted 标记
+	const locked = isAlbumLocked({
+		slug,
+		hasPasswordRecord: Boolean(config.albumPassword),
+		encryptedFlag: config.encrypted,
+	});
 	assertAlbumAccess({
-		encrypted: Boolean(config.albumPassword),
+		encrypted: locked,
 		password: config.albumPassword,
 		accessPassword: accessQuery.accessPassword,
 	});

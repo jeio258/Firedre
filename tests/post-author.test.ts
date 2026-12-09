@@ -111,24 +111,17 @@ describe("posts author_id：归属迁移 / 过滤 / 越权隔离", () => {
 		h.env.BUCKET = makeR2();
 	});
 
-	it("迁移 0002 回填：既有文章归属首个 admin 用户", async () => {
-		// 复现升级路径：先只跑 0001 并灌入历史数据，再单独应用 0002
-		const legacy = new DatabaseSync(":memory:");
-		applyMigrations(legacy, ["0001_init.sql"]);
-		legacy.exec(
-			"INSERT INTO users (id, email, name, role) VALUES ('u-admin','a@a','A','admin'), ('u1','u1@a','U1','user')",
-		);
-		legacy.exec(
-			"INSERT INTO posts (slug,title,date,r2_key) VALUES ('old','Old','2026-01-01','r2/old')",
-		);
-		applyMigrations(
-			legacy,
-			migrationFiles().filter((f) => f !== "0001_init.sql"),
-		);
-		const row = legacy
-			.prepare("SELECT author_id FROM posts WHERE slug = 'old'")
-			.get() as { author_id: string | null };
-		expect(row.author_id).toBe("u-admin");
+	it("基线 0001 已含 author_id 列与归属索引（历史回填由 0002 时代完成）", () => {
+		const fresh = new DatabaseSync(":memory:");
+		applyMigrations(fresh, ["0001_init.sql"]);
+		const cols = fresh.prepare("PRAGMA table_info(posts)").all() as Array<{
+			name: string;
+		}>;
+		expect(cols.map((c) => c.name)).toContain("author_id");
+		const idx = fresh
+			.prepare("SELECT name FROM sqlite_master WHERE type='index'")
+			.all() as Array<{ name: string }>;
+		expect(idx.map((i) => i.name)).toContain("idx_posts_author");
 	});
 
 	it("listPosts：authorId 过滤只返回本人文章（含草稿），无过滤时公开语义不变", async () => {

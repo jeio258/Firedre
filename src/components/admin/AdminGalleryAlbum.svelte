@@ -30,12 +30,15 @@ let formCover = $state("");
 let formDesc = $state("");
 
 let photosText = $state("");
-let photos: Array<{
+// 照片元数据表单模型：poster（视频封面）与 date 必须可编辑并原样回写，
+// 否则保存相册时这两项会被「每行一个 URL」的文本列表冲掉
+type AlbumPhotoForm = {
 	url: string;
 	type?: string;
-	poster?: string;
-	date?: string;
-}> = $state([]);
+	poster: string;
+	date: string;
+};
+let photos: AlbumPhotoForm[] = $state([]);
 
 let hasPassword = $state(false);
 let passwordInput = $state("");
@@ -110,6 +113,56 @@ function parsePhotosText(text: string) {
 
 function photosToText(list: Array<{ url: string; type?: string }>) {
 	return list.map((p) => (p.type ? `${p.url} ${p.type}` : p.url)).join("\n");
+}
+
+function toPhotoForm(raw: unknown): AlbumPhotoForm | null {
+	if (!raw || typeof raw !== "object") return null;
+	const record = raw as Record<string, unknown>;
+	const url = String(record.url ?? "").trim();
+	if (!url) return null;
+	return {
+		url,
+		type:
+			record.type === "video" || record.type === "image"
+				? record.type
+				: undefined,
+		poster: record.poster ? String(record.poster) : "",
+		date: record.date ? String(record.date) : "",
+	};
+}
+
+// 文本列表只承载 url + type：poster/date 按 url 从上一次列表对齐保留，
+// 因此改文本、追加新图都不会冲掉已填的封面图与日期
+function mergePhotos(
+	next: Array<{ url: string; type?: string }>,
+	prev: AlbumPhotoForm[],
+): AlbumPhotoForm[] {
+	const used = new Set<number>();
+	return next.map((item) => {
+		const index = prev.findIndex((p, i) => !used.has(i) && p.url === item.url);
+		if (index < 0)
+			return { url: item.url, type: item.type, poster: "", date: "" };
+		used.add(index);
+		return { ...prev[index], url: item.url, type: item.type };
+	});
+}
+
+// 只提交真实存在的照片字段：空值不写，避免把可选元数据写成空串
+function buildPhotosPayload() {
+	const out: Array<Record<string, string>> = [];
+	for (const photo of photos) {
+		const url = photo.url.trim();
+		if (!url) continue;
+		const item: Record<string, string> = { url };
+		if (photo.type === "video" || photo.type === "image")
+			item.type = photo.type;
+		const poster = photo.poster.trim();
+		if (poster) item.poster = poster;
+		const date = photo.date.trim();
+		if (date) item.date = date;
+		out.push(item);
+	}
+	return out;
 }
 
 async function loadImgbedStatus() {
@@ -209,7 +262,13 @@ function appendPhoto(url: string, type?: string) {
 	photosText = photosText.trim()
 		? `${photosText.replace(/\s+$/, "")}\n${line}`
 		: line;
-	photos = parsePhotosText(photosText);
+	photos = mergePhotos(parsePhotosText(photosText), photos);
+}
+
+// 文本列表是照片顺序/增删的编辑入口，元数据由 mergePhotos 对齐保留
+function onPhotosTextInput(event: Event) {
+	photosText = (event.currentTarget as HTMLTextAreaElement).value;
+	photos = mergePhotos(parsePhotosText(photosText), photos);
 }
 
 function openUpload() {
@@ -340,7 +399,7 @@ async function fetchFromImgbed() {
 			const rawPhotos = detail?.frontmatter?.photos;
 			list = Array.isArray(rawPhotos) ? (rawPhotos as ImgbedPhoto[]) : [];
 		}
-		photos = list.filter((p) => p?.url);
+		photos = list.map(toPhotoForm).filter((p): p is AlbumPhotoForm => !!p);
 		photosText = photosToText(photos);
 		imgbedMsg = `已从图床获取 ${data.count ?? photos.length} 张图片`;
 	} catch (err) {
@@ -435,14 +494,7 @@ async function load() {
 			formDesc = String(fm.desc || "");
 			hadEncrypted = fm.encrypted === true;
 			photos = Array.isArray(fm.photos)
-				? (
-						fm.photos as Array<{
-							url: string;
-							type?: string;
-							poster?: string;
-							date?: string;
-						}>
-					).filter((p) => p?.url)
+				? fm.photos.map(toPhotoForm).filter((p): p is AlbumPhotoForm => !!p)
 				: [];
 			photosText = photosToText(photos);
 		} catch (err) {
@@ -476,7 +528,7 @@ function buildFrontmatter() {
 		.filter(Boolean);
 	if (tags.length) fm.tags = tags;
 	else delete fm.tags;
-	fm.photos = parsePhotosText(photosText);
+	fm.photos = buildPhotosPayload();
 	if (hasPassword || hadEncrypted) fm.encrypted = true;
 	else delete fm.encrypted;
 	return fm;
@@ -680,12 +732,29 @@ onMount(() => {
 									</div>
 								{/each}
 							</div>
+							<div class="ui-grid">
+								{#each photos as photo, index (index)}
+									<div class="ui-field" style="grid-column:1/-1">
+										<span class="ui-label">#{index + 1} 照片元数据 · {photo.url}</span>
+										<div class="ui-grid">
+											<label class="ui-field">
+												<span class="ui-label">封面图 poster（视频封面，可选）</span>
+												<input class="ui-input" type="text" bind:value={photo.poster} placeholder="封面图地址" autocomplete="off" />
+											</label>
+											<label class="ui-field">
+												<span class="ui-label">日期</span>
+												<input class="ui-input" type="text" bind:value={photo.date} placeholder="如 2026-08-31" autocomplete="off" />
+											</label>
+										</div>
+									</div>
+								{/each}
+							</div>
 						{:else}
 							<div class="ui-empty">暂无照片，在下方粘贴图片地址或从图床获取</div>
 						{/if}
 						<label class="ui-field ga-field-wide">
 							<span class="ui-label">照片列表（每行一个 URL，可选 type）</span>
-							<textarea class="ga-area" rows="6" bind:value={photosText} placeholder={"https://…/1.jpg\nhttps://…/2.jpg video"}></textarea>
+							<textarea class="ga-area" rows="6" value={photosText} oninput={onPhotosTextInput} placeholder={"https://…/1.jpg\nhttps://…/2.jpg video"}></textarea>
 						</label>
 						{#if imgbedEnabled}
 							<div class="ga-row-flex">

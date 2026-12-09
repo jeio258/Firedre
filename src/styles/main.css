@@ -56,7 +56,10 @@ html {
 
 /* 移动端根字号为 14px（Layout 的 text-[14px]），rem 字号输入控件会低于
    iOS 聚焦缩放阈值；此规则统一兜底为物理 16px，桌面与 admin 页不受影响。
-   注意：会覆盖第三方评论（Twikoo 等）输入框的原有字号。 */
+   注意：会覆盖第三方评论（Twikoo 等）输入框的原有字号。
+   断点口径：max-width: 767px 即 width < 768（BREAKPOINT_MOBILE，与 Tailwind md: 同界）；
+   本站 CSS 媒体查询统一只用 767 / 1024 / 640 / 480 这组既有值，不再出现 767.98 等同一断点的
+   另一种写法。 */
 @media (max-width: 767px) {
     input,
     select,
@@ -227,11 +230,29 @@ html {
     }
 
     /* 首屏外区块跳过初始渲染：滚动进入视口时再渲染，显著降低 Style & Layout 与主线程工作量。
-       占位高度用 contain-intrinsic-size: auto（记住上次真实高度），布局与像素差异由视觉门禁 v2 校验。 */
+       占位高度用 contain-intrinsic-size: auto（记住上次真实高度，故仅在首次渲染前生效），
+       布局与像素差异由视觉门禁 v2 校验。
+       估算值按各区块现有样式的实际高度取，两类区块高度不同，不可共用一个占位值：
+       - .post-card-item：列表/网格卡片约 240px；
+       - .site-footer：按 Footer.astro 的 padding/margin 与文本行高实算，
+         移动端（根字号 14px）128.75px ≈ 129px，桌面端（根字号 16px）155px。 */
     .post-card-item,
     .site-footer {
         content-visibility: auto;
+    }
+
+    .post-card-item {
         contain-intrinsic-size: auto 240px;
+    }
+
+    .site-footer {
+        contain-intrinsic-size: auto 155px;
+    }
+
+    @media (max-width: 767px) {
+        .site-footer {
+            contain-intrinsic-size: auto 129px;
+        }
     }
 
     .card-base {
@@ -431,7 +452,7 @@ html {
         @apply max-h-96;
     }
 
-    @media (max-width: 767.98px) {
+    @media (max-width: 767px) {
         .dropdown-container {
             @apply hidden;
         }

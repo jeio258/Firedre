@@ -17,12 +17,12 @@ try {
 	const devVarsPath = join(root, ".dev.vars");
 	if (!existsSync(devVarsPath)) {
 		const defaults = [
-			// 会话签名密钥（必须配置，否则后台无法登录）
+			// 会话签名与相册口令加密共用的密钥（需 ≥32 字符）
 			"SESSION_SECRET=dev-session-secret-firedre-local-00000000",
 			"",
 		].join("\n");
 		writeFileSync(devVarsPath, defaults);
-		console.log("[cf-dev-shim] 已生成 .dev.vars（会话签名密钥）");
+		console.log("[cf-dev-shim] 已生成 .dev.vars（会话/口令密钥）");
 	}
 	// 与生产一致：secrets 通过 env 注入（loadAdminEnv 之外的模块也能取到）
 	for (const line of readFileSync(devVarsPath, "utf8").split("\n")) {

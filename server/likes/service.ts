@@ -1,3 +1,4 @@
+import { runDbBatch } from "../utils/dbBatch";
 import { UserError } from "../utils/userError";
 
 export interface LikeState {
@@ -18,12 +19,31 @@ async function assertPublished(db: D1Database, slug: string): Promise<string> {
 	return row.slug;
 }
 
-async function countFor(db: D1Database, slug: string): Promise<number> {
-	const row = await db
-		.prepare("SELECT COUNT(*) AS n FROM post_likes WHERE post_slug = ?")
-		.bind(slug)
-		.first<{ n: number }>();
-	return Number(row?.n ?? 0);
+/**
+ * 计数与本人点赞态一次读出：两个子查询在同一条语句的同一快照里求值，
+ * 不会再出现「计数说 1、liked 说 false」这种自相矛盾的响应。
+ */
+async function readState(
+	db: D1Database,
+	slug: string,
+	userId: string | null,
+): Promise<LikeState> {
+	const row = userId
+		? await db
+				.prepare(
+					`SELECT (SELECT COUNT(*) FROM post_likes WHERE post_slug = ?) AS n,
+					        EXISTS(SELECT 1 FROM post_likes WHERE post_slug = ? AND user_id = ?) AS liked`,
+				)
+				.bind(slug, slug, userId)
+				.first<{ n: number; liked: number }>()
+		: await db
+				.prepare(
+					`SELECT (SELECT COUNT(*) FROM post_likes WHERE post_slug = ?) AS n,
+					        0 AS liked`,
+				)
+				.bind(slug)
+				.first<{ n: number; liked: number }>();
+	return { count: Number(row?.n ?? 0), liked: Boolean(row?.liked) };
 }
 
 export async function getLikeState(
@@ -32,20 +52,21 @@ export async function getLikeState(
 	userId: string | null,
 ): Promise<LikeState> {
 	const target = await assertPublished(db, slug);
-	const count = await countFor(db, target);
-	if (!userId) return { count, liked: false };
-
-	const row = await db
-		.prepare(
-			"SELECT 1 AS x FROM post_likes WHERE post_slug = ? AND user_id = ?",
-		)
-		.bind(target, userId)
-		.first<{ x: number }>();
-	return { count, liked: Boolean(row) };
+	return readState(db, target, userId);
 }
 
-// 切换语义靠 DELETE 的 changes 判定本次是取消还是新增：先删到就返回取消，
-// 删不到再 INSERT ... ON CONFLICT DO NOTHING，并发重复提交只会保留一行。
+/**
+ * 点赞切换。两句写操作必须同处一个事务，否则并发请求能在「删」与「插」之间插入，
+ * 让同一次切换看不到彼此，最终行集与响应漂移。
+ *
+ * D1 没有交互式事务，故用 batch()：同一条 SQL 事务内顺序执行
+ *   1) DELETE 自己这一行；
+ *   2) 仅当 1) 一行都没删掉（= 原本未点赞）时才插入。
+ * 第二步的判据是 SQLite 的 changes()（上一语句影响行数），在事务内即本条 DELETE 的结果；
+ * 插入再带 ON CONFLICT DO NOTHING，使重复提交永远只留一行。
+ *
+ * 本地 dev 垫片的 DB 没有 batch()，由 runDbBatch 退回逐条执行（语义同上，仅本地）。
+ */
 export async function toggleLike(
 	db: D1Database,
 	slug: string,
@@ -54,23 +75,18 @@ export async function toggleLike(
 	if (!userId) throw new UserError("请先登录");
 	const target = await assertPublished(db, slug);
 
-	const removed = await db
+	const removed = db
 		.prepare("DELETE FROM post_likes WHERE post_slug = ? AND user_id = ?")
-		.bind(target, userId)
-		.run();
-
-	if (Number(removed.meta?.changes ?? 0) > 0) {
-		return { count: await countFor(db, target), liked: false };
-	}
-
-	await db
+		.bind(target, userId);
+	const added = db
 		.prepare(
 			`INSERT INTO post_likes (post_slug, user_id, created_at)
-			 VALUES (?, ?, datetime('now'))
+			 SELECT ?, ?, datetime('now')
+			 WHERE changes() = 0
 			 ON CONFLICT(post_slug, user_id) DO NOTHING`,
 		)
-		.bind(target, userId)
-		.run();
+		.bind(target, userId);
 
-	return { count: await countFor(db, target), liked: true };
+	await runDbBatch(db, [removed, added]);
+	return readState(db, target, userId);
 }

@@ -7,7 +7,6 @@ import {
 	type RegisterEnv,
 	registerUser,
 	resetPassword,
-	verifySignupToken,
 } from "../server/auth/register";
 import { makeD1 } from "./helpers/d1";
 import { applyMigrations } from "./helpers/migrations";
@@ -181,76 +180,6 @@ describe("注册与防枚举", () => {
 	});
 });
 
-describe("邮箱验证 token", () => {
-	it("有效 token 置 email_verified=1 并标记已用", async () => {
-		const { id } = await seedUser({ verified: 0 });
-		const token = "a".repeat(64);
-		await insertVerification({
-			userId: id,
-			token,
-			purpose: "signup",
-			expiresAt: "2999-01-01 00:00:00",
-		});
-
-		const result = await verifySignupToken(d1(), token);
-
-		expect(result).toEqual({ ok: true, userId: id });
-		const user = db
-			.prepare("SELECT email_verified FROM users WHERE id = ?")
-			.get(id) as {
-			email_verified: number;
-		};
-		expect(user.email_verified).toBe(1);
-		expect(latestSignup(id)?.used_at).not.toBeNull();
-	});
-
-	it("已用 token 重放：不签发会话，返回 already", async () => {
-		const { id } = await seedUser({ verified: 0 });
-		const token = "b".repeat(64);
-		await insertVerification({
-			userId: id,
-			token,
-			purpose: "signup",
-			expiresAt: "2999-01-01 00:00:00",
-		});
-		await verifySignupToken(d1(), token);
-
-		// 邮件网关预取会提前消费一次性 token；重放必须仍然拿不到会话
-		expect(await verifySignupToken(d1(), token)).toEqual({
-			ok: false,
-			reason: "already",
-		});
-	});
-
-	it("过期 token 返回 expired 且不激活账号", async () => {
-		const { id } = await seedUser({ verified: 0 });
-		const token = "c".repeat(64);
-		await insertVerification({
-			userId: id,
-			token,
-			purpose: "signup",
-			expiresAt: "2000-01-01 00:00:00",
-		});
-
-		expect(await verifySignupToken(d1(), token)).toEqual({
-			ok: false,
-			reason: "expired",
-		});
-		const user = db
-			.prepare("SELECT email_verified FROM users WHERE id = ?")
-			.get(id) as {
-			email_verified: number;
-		};
-		expect(user.email_verified).toBe(0);
-	});
-
-	it("不存在的 token 返回 invalid", async () => {
-		expect(await verifySignupToken(d1(), "d".repeat(64))).toEqual({
-			ok: false,
-			reason: "invalid",
-		});
-	});
-});
 
 describe("密码重置", () => {
 	it("有效 reset token 改写密码并标记已用", async () => {
@@ -378,81 +307,6 @@ describe("首次初始化站长（bootstrapOwner）", () => {
 			reason: "exists",
 			message: "站点已初始化",
 		});
-	});
-
-	it("存在旧 admin_users 时必须提交原管理员密码", async () => {
-		const legacyHash = await bcrypt.hash("legacy-password", 4);
-		db.prepare(
-			"INSERT INTO admin_users (username, password_hash) VALUES (?, ?)",
-		).run("admin", legacyHash);
-
-		const missing = await bootstrapOwner(
-			d1(),
-			testEnv(),
-			input,
-			ORIGIN,
-			SITE_NAME,
-		);
-		expect(missing).toMatchObject({ ok: false, reason: "legacy_required" });
-
-		const wrong = await bootstrapOwner(
-			d1(),
-			testEnv(),
-			{ ...input, legacyPassword: "not-the-legacy-password" },
-			ORIGIN,
-			SITE_NAME,
-		);
-		expect(wrong).toMatchObject({ ok: false, reason: "legacy_invalid" });
-		expect(countUsers()).toBe(0);
-	});
-
-	it("原管理员密码正确时认领成功，并改用初始化时设置的新密码", async () => {
-		const legacyHash = await bcrypt.hash("legacy-password", 4);
-		db.prepare(
-			"INSERT INTO admin_users (username, password_hash) VALUES (?, ?)",
-		).run("admin", legacyHash);
-
-		const result = await bootstrapOwner(
-			d1(),
-			testEnv(),
-			{ ...input, legacyPassword: "legacy-password" },
-			ORIGIN,
-			SITE_NAME,
-		);
-
-		expect(result.ok).toBe(true);
-		const row = db
-			.prepare("SELECT role, email_verified, password FROM users")
-			.get() as {
-			role: string;
-			email_verified: number;
-			password: string;
-		};
-		expect(row.role).toBe("admin");
-		expect(row.email_verified).toBe(1);
-		expect(row.password).not.toBe(legacyHash);
-		expect(await bcrypt.compare(input.password, row.password)).toBe(true);
-	});
-
-	it("旧库存的是明文时，认领后写入新密码的 bcrypt 哈希", async () => {
-		db.prepare(
-			"INSERT INTO admin_users (username, password_hash) VALUES (?, ?)",
-		).run("admin", "plain-legacy-password");
-
-		const result = await bootstrapOwner(
-			d1(),
-			testEnv(),
-			{ ...input, legacyPassword: "plain-legacy-password" },
-			ORIGIN,
-			SITE_NAME,
-		);
-
-		expect(result.ok).toBe(true);
-		const row = db.prepare("SELECT password FROM users").get() as {
-			password: string;
-		};
-		expect(isBcryptHash(row.password)).toBe(true);
-		expect(await bcrypt.compare(input.password, row.password)).toBe(true);
 	});
 
 	it("初始化参数非法时不建号", async () => {

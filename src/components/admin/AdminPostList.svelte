@@ -133,6 +133,7 @@ let draftCount = $derived(posts.length - publishedCount);
 			</p>
 		</div>
 		<div class="ui-acts">
+			<a class="ui-btn" href="/api/export/zip/" download>导出全部（.zip）</a>
 			<a class="ui-btn ui-btn-primary" href="/admin/posts/new/">新建文章</a>
 		</div>
 	</div>
@@ -231,6 +232,7 @@ let draftCount = $derived(posts.length - publishedCount);
 							<td>
 								<div class="ui-acts">
 									<a class="ui-btn ui-btn-sm ui-btn-ghost" href={`/admin/posts/edit/${encodeURIComponent(post.slug)}/`}>编辑</a>
+									<a class="ui-btn ui-btn-sm ui-btn-ghost" href={`/api/export/md/${encodeURIComponent(post.slug)}/`} download>导出</a>
 									<button class="ui-btn ui-btn-sm ui-btn-ghost" onclick={() => remove(post.slug)}>删除</button>
 								</div>
 							</td>

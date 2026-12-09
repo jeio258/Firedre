@@ -327,83 +327,6 @@ async function issueSignupVerification(
 
 // ---------- 验证 ----------
 
-export type VerifyOutcome =
-	| { ok: true; userId: string }
-	| { ok: false; reason: "invalid" | "expired" | "already" };
-
-/** hash 比对 → 置 email_verified=1 → 标记 token 已用 */
-export async function verifySignupToken(
-	db: D1Database,
-	token: string,
-): Promise<VerifyOutcome> {
-	if (!token || token.length > 128) return { ok: false, reason: "invalid" };
-	const tokenHash = await sha256Hex(token);
-
-	const row = await db
-		.prepare(
-			`SELECT id, user_id FROM email_verifications
-       WHERE token_hash = ? AND purpose = 'signup' AND used_at IS NULL
-       ORDER BY created_at DESC LIMIT 1`,
-		)
-		.bind(tokenHash)
-		.first<{ id: string; user_id: string }>();
-
-	if (!row) {
-		// 邮件客户端/网关的链接安全扫描会预取验证链接，一次性 token 因此被提前消费，
-		// 真实点击落到「链接无效」。只要该用户已是已验证状态，就按成功处理（幂等）。
-		const used = await db
-			.prepare(
-				`SELECT user_id FROM email_verifications
-         WHERE token_hash = ? AND purpose = 'signup' AND used_at IS NOT NULL
-         ORDER BY used_at DESC LIMIT 1`,
-			)
-			.bind(tokenHash)
-			.first<{ user_id: string }>();
-		if (used) {
-			const u = await db
-				.prepare("SELECT email_verified FROM users WHERE id = ?")
-				.bind(used.user_id)
-				.first<{ email_verified: number }>();
-			// 已验证过就不再签发会话（避免链接泄漏后重放拿登录态），只回状态让页面提示去登录
-			if (u?.email_verified === 1) return { ok: false, reason: "already" };
-		}
-		return { ok: false, reason: "invalid" };
-	}
-
-	const fresh = await db
-		.prepare(
-			"SELECT id FROM email_verifications WHERE id = ? AND expires_at > datetime('now')",
-		)
-		.bind(row.id)
-		.first<{ id: string }>();
-	if (!fresh) return { ok: false, reason: "expired" };
-
-	try {
-		const verifyStmt = db
-			.prepare(
-				"UPDATE users SET email_verified = 1, updated_at = datetime('now') WHERE id = ?",
-			)
-			.bind(row.user_id);
-		const useStmt = db
-			.prepare(
-				"UPDATE email_verifications SET used_at = datetime('now') WHERE id = ?",
-			)
-			.bind(row.id);
-		// 两条写合并为一次 D1 往返（验证页 TTFB 的一半耗在这里）；dev shim 无 batch 时退回逐条
-		if (typeof (db as { batch?: unknown }).batch === "function") {
-			await db.batch([verifyStmt, useStmt]);
-		} else {
-			await verifyStmt.run();
-			await useStmt.run();
-		}
-	} catch (e) {
-		console.error("[verify] 激活失败:", e);
-		return { ok: false, reason: "invalid" };
-	}
-
-	return { ok: true, userId: row.user_id };
-}
-
 export type VerifyCodeOutcome =
 	| { ok: true; userId: string }
 	| { ok: false; reason: "invalid" | "expired" | "locked" };
@@ -512,20 +435,14 @@ export async function resendVerification(
 	}
 }
 
+
 // ---------- 首次初始化站长 ----------
 
 export type BootstrapOutcome =
 	| { ok: true; userId: string }
-	| {
-			ok: false;
-			reason: "exists" | "invalid" | "legacy_required" | "legacy_invalid";
-			message?: string;
-	  };
+	| { ok: false; reason: "exists" | "invalid"; message?: string };
 
-/**
- * 首次部署初始化：users 为空时创建 role='admin' 的站长。
- * 旧站若仍有 admin_users 行，必须提供原管理员密码完成认领，密码哈希沿用。
- */
+/** 首次部署初始化：users 为空时创建 role='admin' 的站长。 */
 export async function bootstrapOwner(
 	db: D1Database,
 	_env: RegisterEnv,
@@ -533,7 +450,6 @@ export async function bootstrapOwner(
 		email: string;
 		name: string;
 		password: string;
-		legacyPassword?: string;
 	},
 	_siteOrigin: string,
 	_siteName: string,
@@ -552,38 +468,7 @@ export async function bootstrapOwner(
 	const pwErr = validatePassword(input.password);
 	if (pwErr) return { ok: false, reason: "invalid", message: pwErr };
 
-	let legacy: { password_hash: string } | null = null;
-	try {
-		legacy = await db
-			.prepare("SELECT password_hash FROM admin_users LIMIT 1")
-			.first<{ password_hash: string }>();
-	} catch {
-		legacy = null;
-	}
-
-	let passwordHash: string;
-	if (legacy) {
-		if (!input.legacyPassword)
-			return {
-				ok: false,
-				reason: "legacy_required",
-				message: "请输入原管理员密码完成认领",
-			};
-		const valid = await verifyPasswordAllowPlaintext(
-			input.legacyPassword,
-			legacy.password_hash,
-		);
-		if (!valid)
-			return {
-				ok: false,
-				reason: "legacy_invalid",
-				message: "原管理员密码不正确",
-			};
-		// 认领成功后使用初始化表单里设置的新密码；旧密码只用于证明身份
-		passwordHash = await hashPassword(input.password);
-	} else {
-		passwordHash = await hashPassword(input.password);
-	}
+	const passwordHash = await hashPassword(input.password);
 
 	const id = crypto.randomUUID();
 	try {

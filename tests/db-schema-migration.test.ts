@@ -41,7 +41,7 @@ describe("D1 迁移：post_taxonomy 表统一（post_categories + post_tags 合�
 		expect(names).not.toContain("api_rate_limits");
 		expect(names).not.toContain("admin_login_attempts");
 		expect(names).toContain("rate_limits");
-		expect(names).toContain("admin_users");
+		expect(names).not.toContain("admin_users"); // 旧后台账号表已移除
 		expect(names).toContain("album_webdav");
 	});
 

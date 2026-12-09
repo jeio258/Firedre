@@ -2,8 +2,6 @@ import { DatabaseSync } from "node:sqlite";
 import bcrypt from "bcryptjs";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
-	ADMIN_SESSION_COOKIE,
-	buildClearAdminSessionCookie,
 	hasAdminRole,
 	isBcryptHash,
 	verifyAdminRequest,
@@ -23,14 +21,13 @@ let db: DatabaseSync;
 beforeEach(() => {
 	db = new DatabaseSync(":memory:");
 	applyMigrations(db);
-	db.exec("DELETE FROM admin_users");
 	db.exec("DELETE FROM users");
 });
 
 function testEnv(): CloudflareEnv {
 	return {
 		DB: makeD1(db),
-		USER_SESSION_SECRET: SECRET,
+		SESSION_SECRET: SECRET,
 	} as unknown as CloudflareEnv;
 }
 
@@ -124,39 +121,9 @@ describe("verifyAdminRequest 只认 users.role='admin'", () => {
 		).resolves.toBe(false);
 	});
 
-	it("legacy admin_session cookie 不再被接受", async () => {
-		seedUser("admin");
-		await expect(
-			verifyAdminRequest(
-				requestWithCookie(ADMIN_SESSION_COOKIE, "legacy-token"),
-				testEnv(),
-			),
-		).resolves.toBe(false);
-	});
-
-	it("同时带 legacy admin_session 与普通用户会话 → 仍拒绝", async () => {
-		const id = seedUser("user");
-		const token = await createSessionToken(id, "user", testEnv());
-		const request = new Request("https://example.com/admin/", {
-			headers: {
-				Cookie: `${ADMIN_SESSION_COOKIE}=legacy-token; ${USER_SESSION_COOKIE}=${token}`,
-			},
-		});
-		await expect(verifyAdminRequest(request, testEnv())).resolves.toBe(false);
-	});
 });
 
 describe("hasAdminRole 统一到 users 表", () => {
-	it("只有 admin_users 旧行时返回 false", async () => {
-		db.prepare(
-			"INSERT INTO admin_users (username, password_hash) VALUES (?, ?)",
-		).run("admin", "legacy-hash");
-		seedUser("user");
-		await expect(
-			hasAdminRole(makeD1(db) as unknown as D1Database),
-		).resolves.toBe(false);
-	});
-
 	it("存在 users.role='admin' 时返回 true", async () => {
 		seedUser("admin");
 		await expect(
@@ -165,17 +132,3 @@ describe("hasAdminRole 统一到 users 表", () => {
 	});
 });
 
-describe("buildClearAdminSessionCookie", () => {
-	it("用 Max-Age=0 清除历史 admin_session", () => {
-		const cookie = buildClearAdminSessionCookie(false);
-		expect(cookie).toContain(`${ADMIN_SESSION_COOKIE}=;`);
-		expect(cookie).toContain("Max-Age=0");
-		expect(cookie).toContain("Path=/");
-		expect(cookie).toContain("HttpOnly");
-		expect(cookie).not.toContain("Secure");
-	});
-
-	it("https 时带 Secure", () => {
-		expect(buildClearAdminSessionCookie(true)).toContain("Secure");
-	});
-});
