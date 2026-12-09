@@ -20,7 +20,7 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { buildSync } from "esbuild";
 
-const ROOT = fileURLToPath(new URL("..", import.meta.url)).replace(/\/+$/, "");
+const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/+$/, "");
 const SRC = join(ROOT, "src");
 const BASELINE = join(ROOT, "scripts", "config-static-baseline.txt");
 const UPDATE = process.argv.includes("--update");
