@@ -319,3 +319,6 @@ CREATE TABLE IF NOT EXISTS mail_log (
   detail TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+-- 旧后台账号表（admin_users）已随身份统一移除；新库不再创建，老库在此清理。
+DROP TABLE IF EXISTS admin_users;
