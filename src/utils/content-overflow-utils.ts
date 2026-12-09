@@ -1,3 +1,8 @@
+import { onNav } from "@/lib/nav-events";
+
+let unbindNavReady: (() => void) | null = null;
+let auxiliaryListenersBound = false;
+
 function initCustomScrollbar(): void {
 	// 只处理katex元素的滚动条，使用浏览器原生滚动条
 	const katexElements = document.querySelectorAll(
@@ -56,10 +61,12 @@ export function scheduleContentOverflowEnhancements(): void {
 }
 
 export function registerContentOverflowListeners(): void {
-	document.addEventListener(
-		"astro:page-load",
-		scheduleContentOverflowEnhancements,
-	);
+	// 重复调用时先解绑上一次订阅，只保留最新句柄
+	unbindNavReady?.();
+	unbindNavReady = onNav("ready", scheduleContentOverflowEnhancements);
+
+	if (auxiliaryListenersBound) return;
+	auxiliaryListenersBound = true;
 	document.addEventListener("password:decrypted", () => {
 		setTimeout(scheduleContentOverflowEnhancements, 200);
 	});

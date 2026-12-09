@@ -73,7 +73,6 @@ declare global {
 
 		__typewriterTextInit?: boolean;
 
-		__categoryBarInit?: boolean;
 
 		__sidebarTOCInit?: boolean;
 
@@ -97,7 +96,6 @@ declare global {
 			category: string;
 			password: boolean;
 		}>;
-		__calendarInit?: boolean;
 
 		__floatingTOCAutoCloseInit?: boolean;
 

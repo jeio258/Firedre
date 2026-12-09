@@ -570,22 +570,25 @@ const seoAuthorName =
 
     <script>import "../scripts/markdown-enhancer";</script>
     <script>import "@/utils/settings-live";</script>
-    <script is:inline>
-      // 文章详情封面是首屏 LCP 元素，但 CoverImage 默认 lazy+auto（调用点在
-      // src/pages，此处补齐优先级）。内联脚本紧跟 <slot />，在首次布局/懒加载
-      // 判定前执行；只改加载时机与优先级，渲染结果不变。swup 软导航经
-      // astro:page-load 重跑，幂等。
-      (function () {
-        function promotePostCover() {
-          var img = document.querySelector('#post-cover img[data-cover-img]');
-          if (img) {
-            img.removeAttribute('loading');
-            img.setAttribute('fetchpriority', 'high');
-          }
-        }
-        promotePostCover();
-        document.addEventListener('astro:page-load', promotePostCover);
-      })();
+    <script>
+      // 文章详情封面是首屏 LCP 元素，CoverImage 默认 lazy+auto（调用点在 src/pages，
+      // 此处补齐优先级）。脚本紧跟 <slot />，在首次布局/懒加载判定前执行；
+      // 只改加载时机与优先级，渲染结果不变。软导航经导航总线 ready 事件重跑，幂等。
+      import { onNav } from "@/lib/nav-events";
+
+      function promotePostCover() {
+        const img = document.querySelector<HTMLImageElement>(
+          "#post-cover img[data-cover-img]",
+        );
+        if (!img) return;
+        img.removeAttribute("loading");
+        img.setAttribute("fetchpriority", "high");
+      }
+
+      promotePostCover();
+      const navHandles: { unbind?: () => void } = {};
+      navHandles.unbind?.();
+      navHandles.unbind = onNav("ready", promotePostCover);
     </script>
     <FancyboxManager />
 

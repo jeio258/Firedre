@@ -292,10 +292,12 @@ const logoVariants = await Promise.all(
 </script>
 
 <script>
+import { onNav } from "@/lib/nav-events";
+
 // 背景播放器：图标同步与显隐切换（点击由解析期委托处理）
 (function setupBgPlayer() {
-    if (window.__firedreBgPlayerInit) return;
-    window.__firedreBgPlayerInit = true;
+    // 解绑句柄挂在 window 上：脚本重复求值时仍能拿回上一次的订阅
+    const navWindow = window as Window & { __bgPlayerNavUnbind?: () => void };
     let bgPlayerBtn = document.getElementById("bg-player-toggle");
     if (!bgPlayerBtn) return;
 
@@ -312,28 +314,29 @@ const logoVariants = await Promise.all(
         bgPlayerBtn!.setAttribute("title", label);
         bgPlayerBtn!.setAttribute("aria-label", label);
     }
-    window.addEventListener("bg-player-state-change", function (e) {
-        var ce = e as CustomEvent;
-        var playing = ce.detail && ce.detail.playing;
-        toggleBgPlayerIcon(playing);
-    });
-    window.addEventListener("wallpaperModeChange", function (e) {
-        var ce = e as CustomEvent;
-        var mode = ce.detail && ce.detail.mode;
-        bgPlayerBtn!.style.display = mode === "none" ? "none" : "";
-    });
+    // 窗口级监听只挂一次：脚本重复执行时不再叠加同一组监听器
+    if (!window.__firedreBgPlayerInit) {
+        window.__firedreBgPlayerInit = true;
+        window.addEventListener("bg-player-state-change", function (e) {
+            var ce = e as CustomEvent;
+            var playing = ce.detail && ce.detail.playing;
+            toggleBgPlayerIcon(playing);
+        });
+        window.addEventListener("wallpaperModeChange", function (e) {
+            var ce = e as CustomEvent;
+            var mode = ce.detail && ce.detail.mode;
+            bgPlayerBtn!.style.display = mode === "none" ? "none" : "";
+        });
+    }
 
     function syncBgPlayerBtn() {
         var playing = document.documentElement.hasAttribute("data-bg-video-playing");
         toggleBgPlayerIcon(playing);
     }
-    if (window.swup && window.swup.hooks) {
-        window.swup.hooks.on("content:replace", syncBgPlayerBtn);
-    } else {
-        document.addEventListener("swup:enable", function () {
-            window.swup.hooks.on("content:replace", syncBgPlayerBtn);
-        });
-    }
+
+    // 软导航完成后同步按钮图标；脚本重复求值时先解绑旧句柄，监听器不叠加
+    navWindow.__bgPlayerNavUnbind?.();
+    navWindow.__bgPlayerNavUnbind = onNav("ready", syncBgPlayerBtn);
 })();
 
 function initSemifullScrollDetection() {

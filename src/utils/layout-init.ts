@@ -1,3 +1,4 @@
+import { onNav } from "@/lib/nav-events";
 import {
 	registerContentOverflowListeners,
 	scheduleContentOverflowEnhancements,
@@ -25,7 +26,7 @@ import { initTouchCodeCopyReveal } from "@/utils/touch-copy-utils";
 /**
  * H3：壁纸图片加载失败的深色兜底。
  * 捕获态委托挂在 #wallpaper-wrapper 上，覆盖 banner/fullscreen/overlay 全部图片
- * （含模板动态克隆、SSR 直出）；error 事件不冒泡，必须用 capture。
+ * （含模板动态克隆、SSR 直出）；error 事件不冒泡，需用 capture 捕获。
  * 初始化时同步扫描已失败的图（error 可能在 JS 挂监听前就已触发）。
  */
 function bindWallpaperErrorFallback(): void {
@@ -44,6 +45,9 @@ function bindWallpaperErrorFallback(): void {
 		if (img.complete && img.naturalWidth === 0) mark();
 	});
 }
+
+// 导航句柄：脚本重复求值时先解绑旧订阅
+let unbindNavReady: (() => void) | null = null;
 
 export function initLayout(): void {
 	if (window.__fireflyLayoutInit) return;
@@ -89,7 +93,9 @@ export function initLayout(): void {
 
 	initImageLoadFadeIn();
 
-	document.addEventListener("astro:page-load", () => {
+	// 导航结算后刷新图片淡入；重复求值时先解绑旧句柄
+	unbindNavReady?.();
+	unbindNavReady = onNav("ready", () => {
 		requestAnimationFrame(initImageLoadFadeIn);
 	});
 }

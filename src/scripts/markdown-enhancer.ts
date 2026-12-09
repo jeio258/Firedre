@@ -7,6 +7,7 @@ import {
 	MERMAID_WRAPPER,
 } from "@shared/plugins/utils/diagramConstants";
 import { mermaidConfig } from "@/config";
+import { onNav } from "@/lib/nav-events";
 
 // Markdown 增强器：hljs 高亮 + mermaid 渲染（纯命令式 DOM 操作，无框架水合）
 // 以模块脚本运行（defer），替代原 Svelte client:load 岛，省去 58.8KB 运行时
@@ -150,13 +151,19 @@ declare global {
 	}
 }
 
-// swup 软导航下 bundled 脚本可能重执行，window 守卫保证监听器只注册一次
+type NavUnbind = () => void;
+const navWindow = window as Window & { __mdEnhancerNavUnbind?: NavUnbind };
+
+// 软导航后 bundled 脚本可能重复求值，订阅前解绑上一次句柄
+navWindow.__mdEnhancerNavUnbind?.();
+navWindow.__mdEnhancerNavUnbind = onNav("ready", () => {
+	renderMermaid(document);
+	highlight(document);
+});
+
+// 首屏渲染：window 守卫保证只执行一次
 if (!window.__MD_ENHANCER_INIT__) {
 	window.__MD_ENHANCER_INIT__ = true;
 	renderMermaid(document);
 	highlight(document);
-	document.addEventListener("astro:page-load", () => {
-		renderMermaid(document);
-		highlight(document);
-	});
 }

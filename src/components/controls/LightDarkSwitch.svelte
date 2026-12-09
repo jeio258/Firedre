@@ -5,22 +5,13 @@ import { onMount } from "svelte";
 import DropdownItem from "@/components/common/DropdownItem.svelte";
 import Icon from "@/components/common/Icon.svelte";
 import { DARK_MODE, LIGHT_MODE, SYSTEM_MODE } from "@/constants/constants";
+import { onNav } from "@/lib/nav-events";
 import type { LIGHT_DARK_MODE } from "@/types/config.ts";
 import {
 	applyThemeToDocument,
 	getStoredTheme,
 	setTheme,
 } from "@/utils/setting-utils";
-
-interface SwupHooks {
-	on(event: string, callback: () => void): void;
-}
-
-interface SwupInstance {
-	hooks?: SwupHooks;
-}
-
-type WindowWithSwup = Window & { swup?: SwupInstance };
 
 let mode: LIGHT_DARK_MODE = $state(LIGHT_MODE);
 let displayedMode: LIGHT_DARK_MODE = $state(LIGHT_MODE); // 显示的实际主题（在system模式下会随系统变化）
@@ -72,23 +63,14 @@ onMount(() => {
 			mediaQuery.removeEventListener("change", handleSystemChange);
 	}
 
-	const handleContentReplace = () => {
+	const handleNavReady = () => {
 		const newTheme = getStoredTheme();
 		mode = newTheme;
 		updateDisplayedMode();
 	};
 
-	const win = window as WindowWithSwup;
-	if (win.swup?.hooks) {
-		win.swup.hooks.on("content:replace", handleContentReplace);
-	} else {
-		document.addEventListener("swup:enable", () => {
-			const w = window as WindowWithSwup;
-			if (w.swup?.hooks) {
-				w.swup.hooks.on("content:replace", handleContentReplace);
-			}
-		});
-	}
+	// 软导航完成后重新读取存储的主题，让按钮图标跟随新页面
+	const unbindNav = onNav("ready", handleNavReady);
 
 	const handleThemeChange = () => {
 		if (mode !== SYSTEM_MODE) {
@@ -104,6 +86,7 @@ onMount(() => {
 	window.addEventListener("theme-change", handleThemeChange);
 
 	return () => {
+		unbindNav();
 		window.removeEventListener("theme-change", handleThemeChange);
 		cleanupSystemWatch?.();
 	};

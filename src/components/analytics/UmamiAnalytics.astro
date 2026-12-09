@@ -57,32 +57,40 @@ const replaysBlockSelector = replays?.blockSelector?.trim();
 
 {
 	trackOutboundLinks && (
-		<script is:inline data-swup-ignore-script>
-			;(() => {
-				const name = 'outbound-link-click'
+		<script>
+			import { onNav } from "@/lib/nav-events";
 
-				const applyOutboundTracking = () => {
-					document.querySelectorAll('a').forEach((a) => {
-						if (
-							a.host !== window.location.host &&
-							!a.getAttribute('data-umami-event')
-						) {
-							a.setAttribute('data-umami-event', name)
-							a.setAttribute('data-umami-event-url', a.href)
-						}
-					})
-				}
+			const name = "outbound-link-click";
 
-				if (document.readyState === 'loading') {
-					document.addEventListener('DOMContentLoaded', applyOutboundTracking, {
-						once: true,
-					})
-				} else {
-					applyOutboundTracking()
-				}
+			const applyOutboundTracking = () => {
+				document.querySelectorAll("a").forEach((a) => {
+					if (
+						a.host !== window.location.host &&
+						!a.getAttribute("data-umami-event")
+					) {
+						a.setAttribute("data-umami-event", name);
+						a.setAttribute("data-umami-event-url", a.href);
+					}
+				});
+			};
 
-				document.addEventListener('astro:page-load', applyOutboundTracking)
-			})()
+			// 导航上报后刷新出站链接标记；脚本重复求值时先解绑旧句柄，订阅不叠加
+			let unbindNavReady: (() => void) | null = null;
+
+			function subscribeNavReady(): void {
+				unbindNavReady?.();
+				unbindNavReady = onNav("ready", applyOutboundTracking);
+			}
+
+			subscribeNavReady();
+
+			if (document.readyState === "loading") {
+				document.addEventListener("DOMContentLoaded", applyOutboundTracking, {
+					once: true,
+				});
+			} else {
+				applyOutboundTracking();
+			}
 		</script>
 	)
 }

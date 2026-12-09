@@ -1,3 +1,5 @@
+import { onNav } from "@/lib/nav-events";
+
 // 设置实时感知（L2，总指令：动态为唯一主路径）：
 // 后台设置变更（版本号递增）后，已打开的页面在前台/导航时拉取最新客户端设置，
 // 原地更新 window.__FIREFLY_SETTINGS__——消费方下次命中页面时读到新值。
@@ -37,12 +39,20 @@ export async function checkSettingsChanged(
 	}
 }
 
-// 触发时机：标签页回到前台 / Swup 软导航完成（活跃浏览场景实时感知）
-// 模块可能被软导航重复执行：监听只注册一次，重复执行时立即补一次版本检查。
+// 触发时机：标签页回到前台 / 导航结算（活跃浏览场景实时感知）
+// 模块可能被软导航重复执行：先解绑旧订阅，重复执行时立即补一次版本检查。
 type SettingsLiveWindow = Window & { __firedreSettingsLiveInit?: boolean };
+
+let unbindNavReady: (() => void) | null = null;
 
 function setupSettingsLive(): void {
 	const w = window as SettingsLiveWindow;
+
+	unbindNavReady?.();
+	unbindNavReady = onNav("ready", () => {
+		void checkSettingsChanged();
+	});
+
 	if (w.__firedreSettingsLiveInit) {
 		void checkSettingsChanged();
 		return;
@@ -51,10 +61,6 @@ function setupSettingsLive(): void {
 
 	document.addEventListener("visibilitychange", () => {
 		if (!document.hidden) void checkSettingsChanged();
-	});
-	// astro:page-load 由 Swup 集成在每次软导航后派发（活跃浏览场景实时感知）
-	document.addEventListener("astro:page-load", () => {
-		void checkSettingsChanged();
 	});
 }
 

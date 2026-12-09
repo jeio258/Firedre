@@ -83,6 +83,7 @@ const coverPositionClass =
 </script>
 
 <script>
+  import { onNav } from "@/lib/nav-events";
   import { applyPostListLayout } from "@/utils/post-list-layout";
 
   // 动态布局切换脚本
@@ -108,23 +109,28 @@ const coverPositionClass =
     applyPostListLayout(currentLayout as "list" | "grid");
   }
 
+  // 重新应用布局，并为尚未加载完成的封面挂一次性的瀑布流刷新
+  function refreshLayout() {
+    setTimeout(initLayout, 50);
+
+    const imgs = document.querySelectorAll<HTMLImageElement>('#post-list-container img');
+    imgs.forEach(img => {
+      if (img.complete) return;
+      img.addEventListener('load', () => {
+        applyPostListLayout("grid", { masonryOnly: true });
+      });
+    });
+  }
+
+  const navWindow = window as Window & {
+    __postPageNavUnbind?: () => void;
+  };
+
   if (!window.__postPageInit) {
     window.__postPageInit = true;
 
     // 页面加载时初始化布局
-    document.addEventListener("DOMContentLoaded", function () {
-      // 延迟一点确保DOM完全加载
-      setTimeout(initLayout, 50);
-
-      const imgs = document.querySelectorAll('#post-list-container img');
-      imgs.forEach(img => {
-          // @ts-ignore
-          if(img.complete) return;
-          img.addEventListener('load', () => {
-              applyPostListLayout("grid", { masonryOnly: true });
-          });
-      });
-    });
+    document.addEventListener("DOMContentLoaded", refreshLayout);
 
     // 页面显示时也初始化布局（处理页面切换）
     document.addEventListener("visibilitychange", function () {
@@ -141,27 +147,13 @@ const coverPositionClass =
       }, 250);
     });
 
-    // 监听页面导航事件（Astro的客户端路由）
-    document.addEventListener("astro:page-load", function () {
-      setTimeout(initLayout, 50);
-
-      const imgs = document.querySelectorAll('#post-list-container img');
-      imgs.forEach(img => {
-          // @ts-ignore
-          if(img.complete) return;
-          img.addEventListener('load', () => {
-              applyPostListLayout("grid", { masonryOnly: true });
-          });
-      });
-    });
-
-    document.addEventListener("astro:after-swap", function () {
-      setTimeout(initLayout, 50);
-    });
-
     // 立即执行一次（处理页面刷新）
     setTimeout(initLayout, 0);
   }
+
+  // 导航结算后重建布局（DOM 已替换）；脚本重复求值时先解绑上一次句柄
+  navWindow.__postPageNavUnbind?.();
+  navWindow.__postPageNavUnbind = onNav("ready", refreshLayout);
 </script>
 
 <style is:global>

@@ -145,7 +145,12 @@ const hideSidebarOnPostPage =
 </style>
 
 <script>
+  import { onNav } from "@/lib/nav-events";
   import { TOCManager, isPostPage } from "@/utils/toc-utils";
+
+  const navWindow = window as Window & {
+    __floatingTOCNavUnbind?: () => void;
+  };
 
   if (typeof window.FloatingTOC === "undefined") {
     window.FloatingTOC = {
@@ -198,10 +203,6 @@ const hideSidebarOnPostPage =
     document.addEventListener("visibilitychange", () => {
       if (document.hidden) closeTOC();
     });
-
-    // 监听 Astro 页面切换
-    document.addEventListener("astro:page-load", closeTOC);
-    document.addEventListener("astro:before-preparation", closeTOC);
 
     // 监听 hashchange（排除TOC内部导航）
     window.addEventListener("hashchange", () => {
@@ -329,20 +330,17 @@ const hideSidebarOnPostPage =
   // 初始化
   initFloatingTOC();
 
+  // 导航结算后先关闭面板，再按新 DOM 重新初始化；脚本重复求值时先解绑上一次句柄
+  navWindow.__floatingTOCNavUnbind?.();
+  navWindow.__floatingTOCNavUnbind = onNav("ready", () => {
+    closeTOC();
+    setTimeout(initFloatingTOC, 100);
+  });
+
   // 监听页面切换事件
   if (typeof window !== "undefined" && !window.floatingTOCListenersInitialized) {
     window.floatingTOCListenersInitialized = true;
 
-    // Swup 路由切换
-    document.addEventListener("swup:contentReplaced", () => {
-      setTimeout(initFloatingTOC, 100);
-    });
-    
-    // Astro 页面切换事件
-    document.addEventListener("astro:page-load", () => {
-      setTimeout(initFloatingTOC, 100);
-    });
-    
     // 浏览器导航事件
     window.addEventListener("popstate", () => {
       setTimeout(initFloatingTOC, 200);

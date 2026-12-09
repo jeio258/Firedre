@@ -25,9 +25,38 @@ const config = {
 };
 ---
 
-<div id="tcomment"></div>
+<div
+	id="tcomment"
+	data-twikoo-config={JSON.stringify(config)}
+	data-twikoo-js={jsUrl}
+></div>
 {cssUrl && <link rel="stylesheet" href={cssUrl.startsWith("http") ? cssUrl : url(cssUrl)} />}
-<script is:inline define:vars={{ config, jsUrl }}>
+<script>
+  import { onNav } from "@/lib/nav-events";
+
+  type TwikooGlobal = {
+    init: (config: Record<string, unknown>) => Promise<void>;
+  };
+
+  function getTwikoo(): TwikooGlobal | undefined {
+    return (window as Window & { twikoo?: TwikooGlobal }).twikoo;
+  }
+
+  // 评论容器随软导航重建，配置从当前容器读取
+  function readTwikooSetup(): { baseConfig: Record<string, unknown>; jsUrl: string } {
+    const el = document.getElementById("tcomment");
+    let baseConfig: Record<string, unknown> = {};
+    const raw = el?.dataset.twikooConfig;
+    if (raw) {
+      try {
+        baseConfig = JSON.parse(raw);
+      } catch {
+        baseConfig = {};
+      }
+    }
+    return { baseConfig, jsUrl: el?.dataset.twikooJs || "" };
+  }
+
   // 获取当前页面路径
   function getCurrentPath() {
     // 仅接受站内相对路径作为评论线程标识，拒绝外部 scheme/控制字符注入
@@ -41,9 +70,9 @@ const config = {
   }
 
   // 动态创建配置对象
-  function createTwikooConfig() {
+  function createTwikooConfig(baseConfig: Record<string, unknown>) {
     return {
-      ...config,
+      ...baseConfig,
       path: getCurrentPath(),
       el: "#tcomment",
     };
@@ -52,7 +81,9 @@ const config = {
   // 懒加载 Twikoo 脚本：评论区接近视口时才拉取（rootMargin 400px 预加载）
   let twikooJsLoading = false;
   function loadTwikooJs() {
-    if (twikooJsLoading || typeof twikoo !== "undefined") return;
+    if (twikooJsLoading || getTwikoo()) return;
+    const { jsUrl } = readTwikooSetup();
+    if (!jsUrl) return;
     twikooJsLoading = true;
     const s = document.createElement("script");
     s.src = jsUrl;
@@ -87,27 +118,29 @@ const config = {
 
   // 初始化 Twikoo
   function initTwikoo() {
-    if (typeof twikoo !== "undefined") {
-      const commentEl = document.getElementById("tcomment");
-      if (commentEl) {
-        commentEl.innerHTML = "";
-
-        const dynamicConfig = createTwikooConfig();
-        console.log("[Twikoo] Init config:", dynamicConfig);
-
-        twikoo
-          .init(dynamicConfig)
-          .then(() => {
-            console.log("[Twikoo] Init complete");
-          })
-          .catch((error) => {
-            console.error("[Twikoo] Init failed:", error);
-          });
-      }
-    } else {
+    const twikoo = getTwikoo();
+    if (!twikoo) {
       // 脚本未就绪：触发懒加载，加载完成后由 onload 回调初始化
       loadTwikooJs();
+      return;
     }
+
+    const commentEl = document.getElementById("tcomment");
+    if (!commentEl) return;
+
+    commentEl.innerHTML = "";
+
+    const dynamicConfig = createTwikooConfig(readTwikooSetup().baseConfig);
+    console.log("[Twikoo] Init config:", dynamicConfig);
+
+    twikoo
+      .init(dynamicConfig)
+      .then(() => {
+        console.log("[Twikoo] Init complete");
+      })
+      .catch((error) => {
+        console.error("[Twikoo] Init failed:", error);
+      });
   }
 
   // 页面加载时按需观察评论区
@@ -117,22 +150,19 @@ const config = {
     observeComment();
   }
 
-  // Swup 页面切换后重新初始化
-  if (window.swup && window.swup.hooks) {
-    window.swup.hooks.on("content:replace", function () {
+  // 导航结算后重新观察评论区；脚本重复求值时先解绑旧句柄，订阅不叠加
+  let unbindNavReady: (() => void) | null = null;
+
+  function subscribeNavReady() {
+    unbindNavReady?.();
+    unbindNavReady = onNav("ready", () => {
       setTimeout(observeComment, 200);
-    });
-  } else {
-    document.addEventListener("swup:enable", function () {
-      if (window.swup && window.swup.hooks) {
-        window.swup.hooks.on("content:replace", function () {
-          setTimeout(observeComment, 200);
-        });
-      }
     });
   }
 
-  document.addEventListener("firefly:page:loaded", function () {
+  subscribeNavReady();
+
+  document.addEventListener("firefly:page:loaded", () => {
     const commentEl = document.getElementById("tcomment");
     if (commentEl) {
       console.log("[Twikoo] Re-initializing via custom event");

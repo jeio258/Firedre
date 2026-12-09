@@ -119,6 +119,7 @@ const postUrlPrefix = url("/posts/");
 window.__fireflyCalendarConfig = { monthNames, weekDays, yearText, currentLang, calendarDataUrl, postUrlPrefix, heatmapWeekTemplate };
 </script>
 <script>
+  import { onNav } from "@/lib/nav-events";
   import { escapeHtml } from "@/utils/escape-html";
   import { toDateKey, buildHeatmapCounts } from "@/utils/calendar-utils";
   import type { AllPostMetaEntry } from "@/../server/posts/allPostMeta";
@@ -584,12 +585,14 @@ window.__fireflyCalendarConfig = { monthNames, weekDays, yearText, currentLang, 
 
   initCalendar();
 
-  if (!window.__calendarInit) {
-    window.__calendarInit = true;
-    document.addEventListener("astro:page-load", () => {
-      setTimeout(initCalendar, 100);
-    });
-  }
+  // 导航结算后重新初始化；脚本重复求值时先解绑上一次句柄
+  const navWindow = window as Window & {
+    __calendarNavUnbind?: () => void;
+  };
+  navWindow.__calendarNavUnbind?.();
+  navWindow.__calendarNavUnbind = onNav("ready", () => {
+    setTimeout(initCalendar, 100);
+  });
 </script>
 
 <style>

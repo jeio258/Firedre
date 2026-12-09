@@ -12,21 +12,35 @@ import {
 import I18nKey from "../../i18n/i18nKey";
 import { i18n } from "../../i18n/translation";
 
-export let title: string;
-export let author: string;
-export let description = "";
-export let pubDate: string;
-export let coverImage: string | null = null;
-export let coverImageSelector: string | null = null;
-export let url: string;
-export let siteTitle: string;
-export let avatar: string | null = null;
-export let avatarSelector: string | null = null;
+interface Props {
+	title: string;
+	author: string;
+	description?: string;
+	pubDate: string;
+	coverImage?: string | null;
+	coverImageSelector?: string | null;
+	url: string;
+	siteTitle: string;
+	avatar?: string | null;
+	avatarSelector?: string | null;
+}
 
-let showModal = false;
-let posterImage: string | null = null;
-let generating = false;
-let themeColor = "#558e88";
+const {
+	title,
+	author,
+	description = "",
+	pubDate,
+	coverImage = null,
+	coverImageSelector = null,
+	url,
+	siteTitle,
+	avatar = null,
+	avatarSelector = null,
+}: Props = $props();
+
+let showModal = $state(false);
+let posterImage = $state<string | null>(null);
+let themeColor = $state("#558e88");
 const headerTextColor = "#1f2937";
 
 onMount(() => {
@@ -47,7 +61,6 @@ async function generatePoster() {
 	showModal = true;
 	if (posterImage) return;
 
-	generating = true;
 	try {
 		// 按需加载 qrcode（仅生成分享海报时才需要），避免拖慢每篇博文的首屏 JS
 		const { default: QRCode } = await import("qrcode");
@@ -377,10 +390,8 @@ async function generatePoster() {
 		);
 
 		posterImage = canvas.toDataURL("image/png");
-		generating = false;
 	} catch (error) {
 		console.error("Failed to generate poster:", error);
-		generating = false;
 	}
 }
 
@@ -397,7 +408,7 @@ function closeModal() {
 	showModal = false;
 }
 
-let copied = false;
+let copied = $state(false);
 function copyLink() {
 	navigator.clipboard.writeText(url);
 	copied = true;
@@ -416,22 +427,30 @@ function portal(node: HTMLElement) {
 		},
 	};
 }
+
+function handleWindowKeydown(event: KeyboardEvent) {
+	if (showModal && event.key === "Escape") closeModal();
+}
+
+function stopPropagation(event: MouseEvent) {
+	event.stopPropagation();
+}
 </script>
 
 <button 
   class="btn-regular rounded-lg h-12 px-6 gap-2 hover:scale-105 active:scale-95 whitespace-nowrap"
-  on:click={generatePoster}
+  onclick={generatePoster}
   aria-label="Generate Share Poster"
 >
   <Icon icon="material-symbols:share" />
   <span>{i18n(I18nKey.shareArticle)}</span>
 </button>
 
-<svelte:window on:keydown={(e) => { if (showModal && e.key === "Escape") closeModal(); }} />
+<svelte:window onkeydown={handleWindowKeydown} />
 
 {#if showModal}
-  <div use:portal class="fixed inset-0 z-9999 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 transition-opacity" on:click={closeModal}>
-    <div role="dialog" aria-modal="true" aria-label={i18n(I18nKey.shareArticle)} class="bg-white dark:bg-gray-800 rounded-2xl max-w-[440px] w-full max-h-[90vh] overflow-y-auto flex flex-col shadow-2xl transform transition-all" on:click={(e) => e.stopPropagation()}>
+  <div use:portal class="fixed inset-0 z-9999 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 transition-opacity" onclick={closeModal}>
+    <div role="dialog" aria-modal="true" aria-label={i18n(I18nKey.shareArticle)} class="bg-white dark:bg-gray-800 rounded-2xl max-w-[440px] w-full max-h-[90vh] overflow-y-auto flex flex-col shadow-2xl transform transition-all" onclick={stopPropagation}>
 
       <div class="p-6 flex justify-center bg-gray-50 dark:bg-gray-900 min-h-[200px] items-center">
         {#if posterImage}
@@ -447,7 +466,7 @@ function portal(node: HTMLElement) {
       <div class="p-4 border-t border-gray-100 dark:border-gray-700 grid grid-cols-2 gap-3">
         <button 
           class="py-3 bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-200 rounded-xl font-medium hover:bg-gray-200 dark:hover:bg-gray-600 active:scale-[0.98] transition-all flex items-center justify-center gap-2"
-          on:click={copyLink}
+          onclick={copyLink}
         >
           {#if copied}
             <Icon icon="material-symbols:check" />
@@ -460,7 +479,7 @@ function portal(node: HTMLElement) {
         <button 
           class="py-3 text-white rounded-xl font-medium active:scale-[0.98] transition-all flex items-center justify-center gap-2 shadow-lg disabled:opacity-50 disabled:cursor-not-allowed hover:brightness-90"
           style="background-color: {themeColor};"
-          on:click={downloadPoster}
+          onclick={downloadPoster}
           disabled={!posterImage}
         >
           <Icon icon="material-symbols:download" />

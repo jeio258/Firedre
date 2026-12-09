@@ -186,12 +186,21 @@ const stats = [
   // 页面加载时更新
   updateDynamicStats();
 
-  // 防止 Swup 切页重跑脚本时重复注册监听器
-  if (!window.__siteStatsInit) {
-    window.__siteStatsInit = true;
-    // 页面切换时重新更新
-    document.addEventListener("astro:page-load", () => {
-      setTimeout(updateDynamicStats, 100);
-    });
-  }
+  // 供导航订阅（bundled 脚本）调用本实例的更新函数
+  window.__siteStatsUpdate = updateDynamicStats;
+</script>
+
+<script>
+  import { onNav } from "@/lib/nav-events";
+
+  const navWindow = window as Window & {
+    __siteStatsNavUnbind?: () => void;
+    __siteStatsUpdate?: () => void;
+  };
+
+  // 导航结算后重新计算统计值；脚本重复求值时先解绑上一次句柄
+  navWindow.__siteStatsNavUnbind?.();
+  navWindow.__siteStatsNavUnbind = onNav("ready", () => {
+    setTimeout(() => navWindow.__siteStatsUpdate?.(), 100);
+  });
 </script>

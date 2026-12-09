@@ -220,6 +220,8 @@ const remoteSrc = isPublic
 </style>
 
 <script>
+	import { onNav } from "@/lib/nav-events";
+
 	function initCoverImages() {
 		const containers = document.querySelectorAll('.cover-image-container');
 		containers.forEach((container) => {
@@ -279,9 +281,16 @@ const remoteSrc = isPublic
 		});
 	}
 
+	const navWindow = window as Window & {
+		__coverImageNavUnbind?: () => void;
+	};
+
 	if (!window.__coverImageInit) {
 		window.__coverImageInit = true;
 		initCoverImages();
-		document.addEventListener('astro:page-load', initCoverImages);
 	}
+
+	// 导航结算后处理新插入的封面；脚本重复求值时先解绑上一次句柄
+	navWindow.__coverImageNavUnbind?.();
+	navWindow.__coverImageNavUnbind = onNav("ready", initCoverImages);
 </script>

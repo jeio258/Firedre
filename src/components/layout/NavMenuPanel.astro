@@ -299,30 +299,8 @@ const navTitle =
 </style>
 
 <script is:inline data-swup-ignore-script>
-    document.addEventListener("DOMContentLoaded", () => {
-        const mobileDropdowns = document.querySelectorAll("[data-mobile-dropdown]");
-        mobileDropdowns.forEach((dropdown) => {
-            const trigger = dropdown.querySelector("[data-mobile-dropdown-trigger]");
-            const submenu = dropdown.querySelector("[data-mobile-submenu]");
-            if (!trigger || !submenu) return;
-
-            trigger.addEventListener("click", (e) => {
-                e.preventDefault();
-                const isExpanded = dropdown.getAttribute("data-expanded") === "true";
-                mobileDropdowns.forEach((other) => {
-                    if (other !== dropdown) setDropdownExpanded(other, false);
-                });
-                setDropdownExpanded(dropdown, !isExpanded);
-            });
-        });
-        markActiveNav();
-    });
-
-    // 当前页高亮 + 含当前页的父级自动展开（Swup 切页后重扫）
-    document.addEventListener("astro:page-load", markActiveNav);
-    document.addEventListener("swup:contentReplaced", markActiveNav);
-
-    // 遮罩点击 / 关闭按钮：文档级委托监听，跨 Swup 替换也有效
+    // 解析期事件委托：跨 Swup 替换仍然有效，不参与导航订阅
+    // 遮罩点击 / 关闭按钮：收起抽屉
     document.addEventListener("click", (e) => {
         const t = e.target;
         if (t instanceof Element && t.closest(".mobile-menu-scrim, .mobile-menu-close")) {
@@ -339,7 +317,27 @@ const navTitle =
             document.getElementById("nav-menu-panel")?.classList.add("float-panel-closed");
         }
     });
+</script>
 
+<script>
+    import { onNav } from "@/lib/nav-events";
+
+    // 手风琴展开态与当前页高亮：面板不随 Swup 替换，导航后只需重扫高亮
+    // 解绑句柄挂在 window 上：脚本重复求值时仍能拿回上一次的订阅
+    const navWindow = window as Window & { __navMenuPanelNavUnbind?: () => void };
+
+    function setDropdownExpanded(dropdown: Element, isExpanded: boolean) {
+        dropdown.setAttribute("data-expanded", isExpanded.toString());
+        const trigger = dropdown.querySelector("[data-mobile-dropdown-trigger]");
+        trigger?.setAttribute("aria-expanded", isExpanded.toString());
+        const submenu = dropdown.querySelector("[data-mobile-submenu]");
+        if (submenu instanceof HTMLElement) {
+            submenu.inert = !isExpanded;
+            submenu.setAttribute("aria-hidden", (!isExpanded).toString());
+        }
+    }
+
+    // 当前页高亮 + 含当前页的父级自动展开
     function markActiveNav() {
         const path = location.pathname;
         document.querySelectorAll(".mobile-menu-item[data-nav-href]").forEach((item) => {
@@ -360,14 +358,29 @@ const navTitle =
         });
     }
 
-    function setDropdownExpanded(dropdown, isExpanded) {
-        dropdown.setAttribute("data-expanded", isExpanded.toString());
-        const trigger = dropdown.querySelector("[data-mobile-dropdown-trigger]");
-        trigger?.setAttribute("aria-expanded", isExpanded.toString());
-        const submenu = dropdown.querySelector("[data-mobile-submenu]");
-        if (submenu instanceof HTMLElement) {
-            submenu.inert = !isExpanded;
-            submenu.setAttribute("aria-hidden", (!isExpanded).toString());
-        }
+    function bindMobileDropdowns() {
+        const mobileDropdowns = document.querySelectorAll("[data-mobile-dropdown]");
+        mobileDropdowns.forEach((dropdown) => {
+            const trigger = dropdown.querySelector("[data-mobile-dropdown-trigger]");
+            const submenu = dropdown.querySelector("[data-mobile-submenu]");
+            if (!trigger || !submenu) return;
+
+            trigger.addEventListener("click", (e) => {
+                e.preventDefault();
+                const isExpanded = dropdown.getAttribute("data-expanded") === "true";
+                mobileDropdowns.forEach((other) => {
+                    if (other !== dropdown) setDropdownExpanded(other, false);
+                });
+                setDropdownExpanded(dropdown, !isExpanded);
+            });
+        });
     }
+
+    // 模块脚本在解析完成后执行，手风琴绑定与首屏高亮直接在此初始化
+    bindMobileDropdowns();
+    markActiveNav();
+
+    // 软导航完成后重扫高亮；脚本重复求值时先解绑旧句柄，监听器不叠加
+    navWindow.__navMenuPanelNavUnbind?.();
+    navWindow.__navMenuPanelNavUnbind = onNav("ready", markActiveNav);
 </script>

@@ -167,9 +167,15 @@ function initialActive(categoryName: string): {
 </style>
 
 <script>
+  import { onNav } from "@/lib/nav-events";
   import { isTabletOrBelowViewport } from "@/utils/breakpoints";
 
   let delayedCategoryBarScrollTimer: number | undefined;
+  // 导航订阅的解绑句柄挂在 window 上：脚本重复求值时仍能拿回上一次的订阅
+  const navWindow = window as Window & {
+    __categoryBarStartUnbind?: () => void;
+    __categoryBarReadyUnbind?: () => void;
+  };
 
   function getCategoryBarState(bar: HTMLElement, currentUrl: URL) {
     const pathname = currentUrl.pathname.replace(/\/$/, "");
@@ -429,39 +435,29 @@ function initialActive(categoryName: string): {
     }
   }
 
+  // 软导航完成后对齐分类栏：激活态、滚动提示与激活项定位
+  function handleNavReady() {
+    updateCategoryBar();
+    initScrollFeatures();
+    requestAnimationFrame(() => {
+      updateCategoryBar();
+    });
+  }
+
+  // 软导航启动即提前更新激活态，避免切换期间出现旧页面的高亮
+  function handleNavStart(target: string) {
+    const bar = document.getElementById("category-bar");
+    if (!bar) return;
+    setActiveCategory(bar, new URL(target, window.location.href));
+  }
+
+  navWindow.__categoryBarStartUnbind?.();
+  navWindow.__categoryBarReadyUnbind?.();
+  navWindow.__categoryBarStartUnbind = onNav("start", handleNavStart);
+  navWindow.__categoryBarReadyUnbind = onNav("ready", handleNavReady);
+
+  // 首屏状态在订阅建立后直接初始化，不依赖导航事件回调
   updateCategoryBar();
   initCategoryBarInteractions();
   initScrollFeatures();
-  // 防止 Swup 切页重跑脚本时重复注册监听器/hooks
-  if (!window.__categoryBarInit) {
-    window.__categoryBarInit = true;
-    document.addEventListener("astro:page-load", () => {
-      updateCategoryBar();
-      initScrollFeatures();
-    });
-    document.addEventListener("astro:page-load", () => {
-      updateCategoryBar();
-
-      requestAnimationFrame(() => {
-        updateCategoryBar();
-      });
-    });
-
-    if (window.swup?.hooks) {
-      setupSwupEarlyUpdate();
-    } else {
-      document.addEventListener("swup:enable", setupSwupEarlyUpdate);
-    }
-  }
-
-  // 在 Swup 导航时提前更新状态，避免切换期间激活态闪烁
-  function setupSwupEarlyUpdate() {
-    if (!window.swup?.hooks) return;
-    window.swup.hooks.on("visit:start", (visit: any) => {
-      const bar = document.getElementById("category-bar");
-      if (!bar) return;
-      const targetUrl = new URL(visit.to.url, window.location.href);
-      setActiveCategory(bar, targetUrl);
-    });
-  }
 </script>

@@ -1,4 +1,5 @@
 import { getExpressiveCodeConfigFromWindow } from "@shared/config/runtime";
+import { emitNav } from "@/lib/nav-events";
 import { pathsEqual, url } from "@shared/utils/url-utils";
 import { resolveClientNavbarMode } from "@/config";
 import {
@@ -162,6 +163,7 @@ function registerSwupHooks(): void {
 		},
 	);
 	window.swup.hooks.on("visit:start", (visit: { to: { url: string } }) => {
+		emitNav("start", visit.to.url);
 		// Start progress bar（WAAPI 合成线程动画，不强制回流）
 		startProgressBar();
 
@@ -225,7 +227,8 @@ function registerSwupHooks(): void {
 			});
 		}
 	});
-	window.swup.hooks.on("page:view", () => {
+	window.swup.hooks.on("page:view", (visit?: { to?: { url?: string } }) => {
+		emitNav("ready", visit?.to?.url || window.location.href);
 		updateMainGridCols();
 		updateSidebarComponentsVisibility();
 
@@ -309,4 +312,5 @@ export function setupSwupTransitions(): void {
 	} else {
 		document.addEventListener("swup:enable", registerSwupHooks);
 	}
+	emitNav("ready", window.location.href);
 }

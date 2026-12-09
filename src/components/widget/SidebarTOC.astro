@@ -87,6 +87,7 @@ const items = encrypted ? [] : computeTocItems(headings, { maxLevel: 3 });
 </style>
 
 <script>
+  import { onNav } from "@/lib/nav-events";
   import { TOCManager } from "@/utils/toc-utils";
 
   if (typeof window.SidebarTOC === "undefined") {
@@ -117,6 +118,15 @@ const items = encrypted ? [] : computeTocItems(headings, { maxLevel: 3 });
     }
   }
 
+  // 导航结算后重新初始化；脚本重复求值时先解绑上一次句柄
+  const navWindow = window as Window & {
+    __sidebarTOCNavUnbind?: () => void;
+  };
+  navWindow.__sidebarTOCNavUnbind?.();
+  navWindow.__sidebarTOCNavUnbind = onNav("ready", () => {
+    setTimeout(initSidebarTOC, 100);
+  });
+
   if (!window.__sidebarTOCInit) {
     window.__sidebarTOCInit = true;
 
@@ -125,11 +135,6 @@ const items = encrypted ? [] : computeTocItems(headings, { maxLevel: 3 });
     } else {
       initSidebarTOC();
     }
-
-    // 页面切换时重新初始化
-    document.addEventListener("astro:page-load", () => {
-      setTimeout(initSidebarTOC, 100);
-    });
 
     window.addEventListener("popstate", () => {
       setTimeout(initSidebarTOC, 200);

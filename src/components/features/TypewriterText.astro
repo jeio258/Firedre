@@ -25,6 +25,8 @@ const textData = Array.isArray(text) ? JSON.stringify(text) : text;
   data-pause-time={pauseTime}></span>
 
 <script>
+  import { onNav } from "@/lib/nav-events";
+
   class TypewriterEffect {
     private element: HTMLElement;
     private texts: string[];
@@ -158,23 +160,24 @@ const textData = Array.isArray(text) ? JSON.stringify(text) : text;
     setTimeout(initTypewriterElements, 220);
   }
 
-  if (!window.__typewriterTextInit) {
+  // 导航结算后重新初始化打字机；脚本重复求值时先解绑旧句柄，订阅不叠加
+  let unbindNavReady: (() => void) | null = null;
+
+  function setupTypewriter() {
+    unbindNavReady?.();
+    unbindNavReady = onNav("ready", runInitWithDelay);
+
+    if (window.__typewriterTextInit) return;
     window.__typewriterTextInit = true;
+
     if (document.readyState === "loading") {
       document.addEventListener("DOMContentLoaded", runInitWithDelay);
     } else {
       runInitWithDelay();
     }
-
-    document.addEventListener("swup:content:replace", runInitWithDelay);
-    document.addEventListener("swup:page:view", runInitWithDelay);
-
-    // swup hooks（若可用）
-    if (typeof window !== "undefined" && window.swup?.hooks) {
-      window.swup.hooks.on("content:replace", runInitWithDelay);
-      window.swup.hooks.on("page:view", runInitWithDelay);
-    }
   }
+
+  setupTypewriter();
 </script>
 
 <style>

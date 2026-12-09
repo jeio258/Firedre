@@ -10,8 +10,16 @@ import FloatingButton from "@/components/common/FloatingButton.astro";
   class="hide"
 />
 
-<script is:inline>
-  window.scrollToCommentSection = function () {
+<script>
+  import { onNav } from "@/lib/nav-events";
+
+  const navWindow = window as Window & {
+    __backToCommentNavUnbind?: () => void;
+    __backToCommentEnableBound?: boolean;
+    scrollToCommentSection?: () => void;
+  };
+
+  navWindow.scrollToCommentSection = function () {
     const commentSection = document.getElementById("post-comments");
     if (!commentSection) return;
 
@@ -40,10 +48,12 @@ import FloatingButton from "@/components/common/FloatingButton.astro";
   setTimeout(updateCommentButtonVisibility, 0);
   requestAnimationFrame(updateCommentButtonVisibility);
 
-  // 防止 Swup 切页重跑脚本时重复注册监听器（上面每次重跑仍需刷新当前页面状态）
-  if (!window.__backToCommentInit) {
-    window.__backToCommentInit = true;
-    document.addEventListener("astro:page-load", updateCommentButtonVisibility);
+  // 导航结算后刷新按钮可见性；脚本重复求值时先解绑上一次句柄
+  navWindow.__backToCommentNavUnbind?.();
+  navWindow.__backToCommentNavUnbind = onNav("ready", updateCommentButtonVisibility);
+
+  if (!navWindow.__backToCommentEnableBound) {
+    navWindow.__backToCommentEnableBound = true;
     document.addEventListener("swup:enable", updateCommentButtonVisibility);
   }
 </script>

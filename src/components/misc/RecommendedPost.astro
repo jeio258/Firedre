@@ -117,19 +117,29 @@ const noRandomPostsText = i18n(I18nKey.noRandomPosts);
   )}
 </div>
 
-<script is:inline>
+<script>
+import { onNav } from "@/lib/nav-events";
+
+const navWindow = window as Window & {
+  __recommendedPostNavUnbind?: () => void;
+};
+
+type RandomPostMeta = NonNullable<Window["__allPostMetaCache"]>[number];
+
 function renderRandomPosts() {
-  var container = document.getElementById('random-posts-list');
+  const container = document.getElementById('random-posts-list');
   if (!container) return;
 
-  var apiUrl = container.dataset.apiUrl;
-  var currentId = container.dataset.currentId;
-  var relatedIds = JSON.parse(container.dataset.relatedIds || '[]');
-  var excludeSet = {};
+  const apiUrl = container.dataset.apiUrl;
+  if (!apiUrl) return;
+  const currentId = container.dataset.currentId || '';
+  const relatedIds: string[] = JSON.parse(container.dataset.relatedIds || '[]');
+  const excludeSet: Record<string, boolean> = {};
   excludeSet[currentId] = true;
   for (var i = 0; i < relatedIds.length; i++) excludeSet[relatedIds[i]] = true;
 
-  function render(allPosts) {
+  function render(allPosts: RandomPostMeta[]) {
+    if (!container || !apiUrl) return;
     var emptyTemplate = document.getElementById('random-posts-empty');
     container.innerHTML = '';
     var candidates = allPosts.filter(function(p) {
@@ -149,7 +159,7 @@ function renderRandomPosts() {
     if (picked.length === 0) {
       container.className = 'flex-1 flex items-center justify-center';
       if (emptyTemplate) {
-        var emptyEl = emptyTemplate.cloneNode(true);
+        var emptyEl = emptyTemplate.cloneNode(true) as HTMLElement;
         emptyEl.style.display = '';
         container.appendChild(emptyEl);
       }
@@ -232,8 +242,7 @@ function renderRandomPosts() {
 
 renderRandomPosts();
 
-if (!window.__recommendedPostInit) {
-  window.__recommendedPostInit = true;
-  document.addEventListener('astro:page-load', renderRandomPosts);
-}
+// 导航结算后重新渲染；脚本重复求值时先解绑上一次句柄
+navWindow.__recommendedPostNavUnbind?.();
+navWindow.__recommendedPostNavUnbind = onNav("ready", renderRandomPosts);
 </script>

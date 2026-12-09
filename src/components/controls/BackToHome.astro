@@ -40,9 +40,21 @@ import { i18n } from "@/i18n/translation";
 
   updateBackToHomeVisibility();
 
-  if (!window.__backToHomeInit) {
-    window.__backToHomeInit = true;
+  // 供导航订阅（bundled 脚本）调用本实例的显隐刷新函数
+  window.__backToHomeUpdate = updateBackToHomeVisibility;
+</script>
 
-    document.addEventListener("astro:page-load", updateBackToHomeVisibility);
-  }
+<script>
+  import { onNav } from "@/lib/nav-events";
+
+  const navWindow = window as Window & {
+    __backToHomeNavUnbind?: () => void;
+    __backToHomeUpdate?: () => void;
+  };
+
+  // 导航结算后按当前路径刷新按钮显隐；脚本重复求值时先解绑上一次句柄
+  navWindow.__backToHomeNavUnbind?.();
+  navWindow.__backToHomeNavUnbind = onNav("ready", () => {
+    navWindow.__backToHomeUpdate?.();
+  });
 </script>

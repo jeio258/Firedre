@@ -21,7 +21,7 @@ const tLoadError = i18n(I18nKey.videoLoadError);
 
 {
 	urls.length > 0 && (
-		<div id="bg-player">
+		<div id="bg-player" data-player-urls={urlsJson} data-player-mode={playerMode}>
 			<div
 				id="bg-player-overlay"
 				class="absolute inset-0 z-15 overflow-hidden pointer-events-none transition-opacity duration-500 ease-in-out opacity-0"
@@ -63,67 +63,101 @@ const tLoadError = i18n(I18nKey.videoLoadError);
 	)
 }
 
-<script is:inline data-swup-ignore-script define:vars={{ urls: urlsJson, playerMode, hasMultiple }}>
-	(() => {
-		var urlList = JSON.parse(urls);
+<script>
+	import { onNav } from "@/lib/nav-events";
+
+	// 播放器在软导航中保留播放状态：导航开始时只清理未播放状态下的全局属性
+	let unbindNavStart: (() => void) | null = null;
+
+	function initBackgroundPlayer(): void {
+		const root = document.getElementById("bg-player");
+		if (!root) return;
+
+		let urlList: string[] = [];
+		try {
+			const parsed = JSON.parse(root.dataset.playerUrls ?? "[]");
+			urlList = Array.isArray(parsed) ? parsed.map(String) : [];
+		} catch {
+			urlList = [];
+		}
 		if (!urlList.length) return;
-		var isMultiple = urlList.length > 1;
 
-		var overlay = document.getElementById("bg-player-overlay");
-		var video = document.getElementById("bg-player-video");
-		var prevBtn = document.getElementById("bg-prev-btn");
-		var nextBtn = document.getElementById("bg-next-btn");
-		var toast = document.getElementById("bg-player-toast");
+		const playerMode = root.dataset.playerMode === "random" ? "random" : "order";
+		const isMultiple = urlList.length > 1;
 
-		if (!video) return;
+		const overlay = document.getElementById("bg-player-overlay");
+		const videoEl = document.getElementById("bg-player-video");
+		const prevBtn = document.getElementById("bg-prev-btn");
+		const nextBtn = document.getElementById("bg-next-btn");
+		const toast = document.getElementById("bg-player-toast");
 
-		var isPlaying = false;
-		var currentIndex = 0;
-		var errorCount = 0;
-		var toastTimer = null;
+		if (!(videoEl instanceof HTMLVideoElement)) return;
+		const video = videoEl;
 
-		function showToast() {
+		let isPlaying = false;
+		let currentIndex = 0;
+		let errorCount = 0;
+		let toastTimer: number | null = null;
+
+		function showToast(): void {
 			if (!toast) return;
 			toast.classList.remove("opacity-0");
 			toast.classList.add("opacity-100");
 			if (toastTimer) clearTimeout(toastTimer);
-			toastTimer = setTimeout(function () {
+			toastTimer = window.setTimeout(() => {
 				toast.classList.remove("opacity-100");
 				toast.classList.add("opacity-0");
 			}, 3000);
 		}
 
-		function pickIndex(except) {
+		function pickIndex(except: number): number {
 			if (urlList.length <= 1) return 0;
 			if (playerMode === "random") {
-				var n;
-				do { n = Math.floor(Math.random() * urlList.length); } while (n === except);
+				let n = except;
+				do {
+					n = Math.floor(Math.random() * urlList.length);
+				} while (n === except);
 				return n;
 			}
 			return (except + 1) % urlList.length;
 		}
 
-		function prevIndex() {
+		function prevIndex(): number {
 			if (urlList.length <= 1) return 0;
 			if (playerMode === "random") return pickIndex(currentIndex);
 			return (currentIndex - 1 + urlList.length) % urlList.length;
 		}
 
-		function syncAttr() {
+		function syncAttr(): void {
 			document.body.toggleAttribute("data-bg-video-playing", isPlaying);
-			document.documentElement.toggleAttribute("data-bg-video-playing", isPlaying);
-			window.dispatchEvent(new CustomEvent("bg-player-state-change", { detail: { playing: isPlaying } }));
+			document.documentElement.toggleAttribute(
+				"data-bg-video-playing",
+				isPlaying,
+			);
+			window.dispatchEvent(
+				new CustomEvent("bg-player-state-change", {
+					detail: { playing: isPlaying },
+				}),
+			);
 		}
 
-		function doPlay() {
+		function doPlay(): void {
 			video.src = urlList[currentIndex];
 			video.muted = true;
-			video.play()
-				.then(function () { setTimeout(function () { if (video) video.muted = false; }, 100); })
-				.catch(function () { isPlaying = false; syncAttr(); });
+			video
+				.play()
+				.then(() => {
+					window.setTimeout(() => {
+						video.muted = false;
+					}, 100);
+				})
+				.catch(() => {
+					isPlaying = false;
+					syncAttr();
+				});
 		}
 
-		function switchTrack(index) {
+		function switchTrack(index: number): void {
 			if (index < 0 || index >= urlList.length) return;
 			currentIndex = index;
 			if (isPlaying) {
@@ -134,32 +168,43 @@ const tLoadError = i18n(I18nKey.videoLoadError);
 			}
 		}
 
-		function toggle() {
+		function toggle(): void {
 			isPlaying = !isPlaying;
 			if (isPlaying) {
 				if (currentIndex >= urlList.length) currentIndex = 0;
 				syncAttr();
-				if (overlay) { overlay.classList.remove("opacity-0"); overlay.classList.add("opacity-100"); }
-				requestAnimationFrame(function () { doPlay(); });
+				if (overlay) {
+					overlay.classList.remove("opacity-0");
+					overlay.classList.add("opacity-100");
+				}
+				requestAnimationFrame(() => {
+					doPlay();
+				});
 			} else {
 				video.pause();
-				if (overlay) { overlay.classList.remove("opacity-100"); overlay.classList.add("opacity-0"); }
+				if (overlay) {
+					overlay.classList.remove("opacity-100");
+					overlay.classList.add("opacity-0");
+				}
 				syncAttr();
 			}
 		}
 
-		function onEnded() {
+		function onEnded(): void {
 			if (isMultiple) {
 				currentIndex = pickIndex(currentIndex);
 				doPlay();
 			} else {
 				isPlaying = false;
-				if (overlay) { overlay.classList.remove("opacity-100"); overlay.classList.add("opacity-0"); }
+				if (overlay) {
+					overlay.classList.remove("opacity-100");
+					overlay.classList.add("opacity-0");
+				}
 				syncAttr();
 			}
 		}
 
-		function onError() {
+		function onError(): void {
 			errorCount++;
 			if (isMultiple && errorCount < urlList.length) {
 				// 多视频模式下自动尝试下一个
@@ -169,7 +214,10 @@ const tLoadError = i18n(I18nKey.videoLoadError);
 			} else {
 				// 所有视频都失败或只有单个视频
 				isPlaying = false;
-				if (overlay) { overlay.classList.remove("opacity-100"); overlay.classList.add("opacity-0"); }
+				if (overlay) {
+					overlay.classList.remove("opacity-100");
+					overlay.classList.add("opacity-0");
+				}
 				syncAttr();
 				showToast();
 			}
@@ -179,33 +227,46 @@ const tLoadError = i18n(I18nKey.videoLoadError);
 		video.addEventListener("ended", onEnded);
 		video.addEventListener("error", onError);
 		// 播放成功时重置错误计数
-		video.addEventListener("playing", function () { errorCount = 0; });
-		if (prevBtn) prevBtn.addEventListener("click", function () { switchTrack(prevIndex()); });
-		if (nextBtn) nextBtn.addEventListener("click", function () { switchTrack(pickIndex(currentIndex)); });
+		video.addEventListener("playing", () => {
+			errorCount = 0;
+		});
+		if (prevBtn) {
+			prevBtn.addEventListener("click", () => {
+				switchTrack(prevIndex());
+			});
+		}
+		if (nextBtn) {
+			nextBtn.addEventListener("click", () => {
+				switchTrack(pickIndex(currentIndex));
+			});
+		}
 
-		window.addEventListener("wallpaperModeChange", function (e) {
-			if (e.detail && e.detail.mode === "none" && isPlaying) {
+		window.addEventListener("wallpaperModeChange", (event) => {
+			const detail = (event as CustomEvent<{ mode?: string }>).detail;
+			if (detail?.mode === "none" && isPlaying) {
 				isPlaying = false;
 				video.pause();
-				if (overlay) { overlay.classList.remove("opacity-100"); overlay.classList.add("opacity-0"); }
+				if (overlay) {
+					overlay.classList.remove("opacity-100");
+					overlay.classList.add("opacity-0");
+				}
 				syncAttr();
 			}
 		});
 
-		if (!isMultiple) {
-			if (prevBtn) prevBtn.style.display = "none";
-			if (nextBtn) nextBtn.style.display = "none";
+		function cleanup(): void {
+			// 视频仍在播放时保留属性，供 Navbar 同步按钮状态
+			if (isPlaying) return;
+			document.body.removeAttribute("data-bg-video-playing");
+			document.documentElement.removeAttribute("data-bg-video-playing");
 		}
 
-		function cleanup() {
-			// 视频仍在播放时保留属性，供 Navbar 同步按钮状态
-			if (!isPlaying) {
-				document.body.removeAttribute("data-bg-video-playing");
-				document.documentElement.removeAttribute("data-bg-video-playing");
-			}
-		}
-		document.addEventListener("astro:before-swap", cleanup);
-	})();
+		// 脚本重复求值时先解绑旧句柄，导航开始阶段的订阅不叠加
+		unbindNavStart?.();
+		unbindNavStart = onNav("start", cleanup);
+	}
+
+	initBackgroundPlayer();
 </script>
 
 <style>
