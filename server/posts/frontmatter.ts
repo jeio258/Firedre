@@ -77,36 +77,17 @@ function parseScalar(value: string): YamlScalar {
  * 站点专有键（password/series/comment/pinned 等）原样保留，外部平台忽略即可。
  * 读取端统一走这里，因此存量内容无需批量改写。
  */
+/** 统一列表字段为数组（tags / categories）；其余键按原样保留 */
 export function canonicalizeFrontmatter(
 	fm: PostFrontmatter,
 ): PostFrontmatter {
 	const out: PostFrontmatter = { ...fm };
-
-	const date = fm.date || fm.published;
-	if (date) out.date = String(date);
-	else delete out.date;
-	delete out.published;
-
-	const cover = fm.cover || fm.image;
-	if (cover) out.cover = String(cover);
-	else delete out.cover;
-	delete out.image;
-
-	const summary = fm.summary || fm.excerpt || fm.description;
-	if (summary) out.summary = String(summary);
-	else delete out.summary;
-	delete out.excerpt;
-	delete out.description;
-
+	delete out.category;
 	const categories = normalizeCategories(fm.categories ?? fm.category);
 	if (categories) out.categories = categories;
-	else delete out.categories;
-	delete out.category;
-
+	delete out.tags;
 	const tags = normalizeTags(fm.tags);
 	if (tags) out.tags = tags;
-	else delete out.tags;
-
 	return out;
 }
 

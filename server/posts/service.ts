@@ -430,7 +430,7 @@ export async function upsertPost(
 ) {
 	const decoded = decodePostSlug(slug);
 	const { frontmatter, content } = splitMarkdown(source);
-	if (!frontmatter.title || !(frontmatter.published || frontmatter.date))
+	if (!frontmatter.title || !frontmatter.date)
 		throw new UserError("文章 frontmatter 必须包含 title 与 published(date)");
 
 	const mapped = mapFrontmatterToRecord(frontmatter);
@@ -441,7 +441,7 @@ export async function upsertPost(
 	const tags = normalizeTags(frontmatter.tags) ?? [];
 	const plain = stripMarkdown(content);
 	const pinOrder = normalizePinOrder(
-		frontmatter.pin_order ?? (frontmatter.pinned ? 1 : frontmatter.top),
+		frontmatter.pin_order ?? 0,
 	);
 
 	// 渲染一次以获取 words/minutes（尽力而为，失败不阻断保存）

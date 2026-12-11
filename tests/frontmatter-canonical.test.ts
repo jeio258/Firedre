@@ -6,26 +6,6 @@ import {
 } from "../server/posts/frontmatter";
 
 describe("frontmatter 通用化（B 方案）", () => {
-	it("旧键映射到通用键：published→date、image→cover、excerpt→summary、category→categories", () => {
-		const out = canonicalizeFrontmatter({
-			title: "标题",
-			published: "2026-01-02",
-			image: "https://x.test/a.png",
-			excerpt: "摘要",
-			category: "技术",
-			tags: ["a", "b"],
-		});
-		expect(out.date).toBe("2026-01-02");
-		expect(out.cover).toBe("https://x.test/a.png");
-		expect(out.summary).toBe("摘要");
-		expect(out.categories).toEqual(["技术"]);
-		expect(out.tags).toEqual(["a", "b"]);
-		expect(out).not.toHaveProperty("published");
-		expect(out).not.toHaveProperty("image");
-		expect(out).not.toHaveProperty("excerpt");
-		expect(out).not.toHaveProperty("category");
-	});
-
 	it("已是通用键时保持原值", () => {
 		const out = canonicalizeFrontmatter({
 			title: "标题",
@@ -63,12 +43,16 @@ describe("frontmatter 通用化（B 方案）", () => {
 		expect(out.licenseName).toBe("CC BY");
 	});
 
-	it("splitMarkdown 读取时即完成归一（存量内容无需改写）", () => {
-		const source = `---\ntitle: 旧格式\npublished: 2026-05-06\nimage: https://x.test/c.png\nexcerpt: 旧摘要\n---\n\n正文\n`;
+	it("splitMarkdown 只做列表归一，不改写未知键", () => {
+		const source = `---
+title: 通用
+ date: 2026-05-06
+---
+
+正文
+`.replace(" date:", "date:");
 		const { frontmatter, content } = splitMarkdown(source);
 		expect(frontmatter.date).toBe("2026-05-06");
-		expect(frontmatter.cover).toBe("https://x.test/c.png");
-		expect(frontmatter.summary).toBe("旧摘要");
 		expect(content.trim()).toBe("正文");
 	});
 

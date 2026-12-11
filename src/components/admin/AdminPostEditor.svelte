@@ -240,12 +240,12 @@ async function load() {
 		const loadedTags = parseStringList(fm.tags);
 		tags = loadedTags.length ? loadedTags : parseStringList(post.tags);
 		description = post.description || "";
-		image = (fm.cover as string | undefined) || (fm.image as string | undefined) || post.cover || "";
+		image = (fm.cover as string | undefined) || post.cover || "";
 		coverAuto = !image.trim() || image.trim() === "api";
 		password = (fm.password as string | undefined) || "";
 		passwordHint = (fm.passwordHint as string | undefined) || "";
 		pinOrder = Number(post.pin_order ?? fm.pin_order ?? 0) || 0;
-		pinned = fm.pinned === true || pinOrder > 0;
+		pinned = pinOrder > 0;
 		draft = fm.draft === true;
 		hidden = fm.hidden === true;
 		series = String(fm.series || "");

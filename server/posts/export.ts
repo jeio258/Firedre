@@ -92,24 +92,16 @@ export async function buildExportMarkdown(
 	const d1Fm = parseFmJson(row.fm_json);
 
 	const categories =
-		normalizeCategories(sourceFm.categories ?? d1Fm.categories) ??
-		(sourceFm.category || d1Fm.category
-			? [String(sourceFm.category || d1Fm.category)]
-			: []);
+normalizeCategories(sourceFm.categories ?? d1Fm.categories) ?? [];
 	const tags = normalizeTags(sourceFm.tags ?? d1Fm.tags) ?? [];
 
 	// 导出用通用 frontmatter：只保留跨平台可识别的字段
 	// （Halo / Hexo / Hugo 等按 title + date 校验，published 不是标准键）
 	const title = String(sourceFm.title || d1Fm.title || row.title || "");
-	const dateRaw = String(
-		sourceFm.date || sourceFm.published || d1Fm.date || d1Fm.published || row.date || "",
-	);
+	const dateRaw = String(sourceFm.date || d1Fm.date || row.date || "");
 	const updatedRaw = String(sourceFm.updated || d1Fm.updated || row.updated || "");
-	const cover = String(sourceFm.cover || sourceFm.image || d1Fm.cover || d1Fm.image || "");
-	const summary = String(
-		sourceFm.summary || sourceFm.excerpt || sourceFm.description ||
-		d1Fm.summary || d1Fm.excerpt || d1Fm.description || "",
-	);
+	const cover = String(sourceFm.cover || d1Fm.cover || "");
+const summary = String(sourceFm.summary || d1Fm.summary || "");
 	const password = String(sourceFm.password || d1Fm.password || row.password || "");
 
 	const merged: PostFrontmatter = { title };

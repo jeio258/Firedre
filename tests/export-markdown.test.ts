@@ -56,7 +56,7 @@ describe("导出 Markdown", () => {
 		await upsertPost(
 			env as never,
 			"fff99999",
-			`---\ntitle: 通用格式\ndate: 2026-03-01\ntags: [a, b]\ncategories: [技术]\nimage: https://x.test/c.png\nexcerpt: 摘要文本\n---\n\n正文\n`,
+			`---\ntitle: 通用格式\ndate: 2026-03-01\ntags: [a, b]\ncategories: [技术]\ncover: https://x.test/c.png\nsummary: 摘要文本\n---\n\n正文\n`,
 		);
 		const out = await buildExportMarkdown(env as never, "fff99999");
 		const md = out?.markdown || "";
@@ -83,14 +83,23 @@ describe("导出 Markdown", () => {
 		expect(plainOut?.markdown).not.toMatch(/^pin_order:/m);
 	});
 
-	it("导入时 pinned/top 归一为 pin_order（读取别名）", async () => {
+	it("导入时 pinned/top 由格式转换归一为 pin_order", async () => {
 		seedUser("u1");
-		const { upsertPost: up } = await import("../server/posts/service");
-		await up(env as never, "alias1", source("别名置顶", "\npinned: true"));
-		const a = db.prepare("SELECT pin_order FROM posts WHERE slug='alias1'").get() as { pin_order: number };
+		const { importMarkdownFiles } = await import("../server/posts/import");
+		const { randomSlug } = await import("../src/lib/slug");
+		await importMarkdownFiles({
+			env: env as never,
+			userId: "u1",
+			isAdmin: false,
+			files: [
+				{ name: "alias-pin.md", text: source("别名置顶", "\npinned: true") },
+				{ name: "alias-top.md", text: source("top置顶", "\ntop: 3") },
+			],
+			randomSlug,
+		});
+		const a = db.prepare("SELECT pin_order FROM posts WHERE slug='alias-pin'").get() as { pin_order: number };
+		const b = db.prepare("SELECT pin_order FROM posts WHERE slug='alias-top'").get() as { pin_order: number };
 		expect(a.pin_order).toBe(1);
-		await up(env as never, "alias2", source("top 置顶", "\ntop: 3"));
-		const b = db.prepare("SELECT pin_order FROM posts WHERE slug='alias2'").get() as { pin_order: number };
 		expect(b.pin_order).toBe(3);
 	});
 

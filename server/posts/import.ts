@@ -3,6 +3,46 @@ import { isPublished, splitMarkdown } from "./frontmatter";
 import { upsertPost } from "./service";
 import { readZip } from "../utils/zip";
 
+
+/**
+ * 导入时的格式转换：把常见外部写法转成本站通用键，
+ * 之后统一按 date / cover / summary / categories / pin_order 落库。
+ */
+function convertExternalFrontmatter(source: string): string {
+	const match = source.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+	if (!match) return source;
+	const lines = match[1].split(/\r?\n/);
+	const map: Record<string, string> = {
+		published: "date",
+		image: "cover",
+		excerpt: "summary",
+		description: "summary",
+		category: "categories",
+		top: "pin_order",
+	};
+	const out: string[] = [];
+	for (const line of lines) {
+		const kv = line.match(/^([A-Za-z][\w-]*):(.*)$/);
+		if (kv) {
+			const key = kv[1];
+			if (key === "pinned") {
+				out.push(`pin_order: ${/true/i.test(kv[2]) ? 1 : 0}`);
+				continue;
+			}
+			const mapped = map[key];
+			if (mapped) {
+				// 同名目标已存在时先写入者优先，避免 date/published 互相覆盖
+				if (!out.some((l) => l.startsWith(`${mapped}:`))) {
+					out.push(`${mapped}:${kv[2]}`);
+				}
+				continue;
+			}
+		}
+		out.push(line);
+	}
+	return source.replace(match[1], out.join("\n"));
+}
+
 export const MAX_IMPORT_FILES = 20;
 
 export interface ImportOutcome {
@@ -68,9 +108,10 @@ export async function importMarkdownFiles(input: {
 	for (const file of files) {
 		const slug = slugFromFilename(file.name, randomSlug);
 		try {
-			const { frontmatter } = splitMarkdown(file.text);
+			const normalized = convertExternalFrontmatter(file.text);
+			const { frontmatter } = splitMarkdown(normalized);
 			if (!frontmatter.title) throw new Error("frontmatter 缺少 title");
-			if (!(frontmatter.published || frontmatter.date))
+			if (!frontmatter.date)
 				throw new Error("frontmatter 缺少 published/date");
 
 			const existing = await env.DB.prepare(
@@ -95,7 +136,7 @@ export async function importMarkdownFiles(input: {
 				}
 			}
 
-			await upsertPost(env, slug, file.text, userId);
+			await upsertPost(env, slug, normalized, userId);
 			if (existing) {
 				result.overwritten++;
 				result.items.push({ file: file.name, slug, status: "overwritten" });
