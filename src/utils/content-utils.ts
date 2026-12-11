@@ -298,7 +298,7 @@ export async function getRelatedPosts(
 
 type PostStatsEntry = {
 	id: string;
-	data: { published: Date; updated?: Date; description?: string };
+	data: { published: Date; updated?: Date; description?: string; words?: number };
 };
 
 function toPostStats(items: ApiPostListItem[]): PostStatsEntry[] {
@@ -308,8 +308,21 @@ function toPostStats(items: ApiPostListItem[]): PostStatsEntry[] {
 			published: new Date(p.date || 0),
 			updated: p.updated ? new Date(p.updated) : undefined,
 			description: p.description ?? p.excerpt ?? "",
+			words: p.words ?? 0,
 		},
 	}));
+}
+
+export async function fetchPostTotals(): Promise<{
+	count: number;
+	words: number;
+	lastActivity: string | null;
+}> {
+	const [{ cfEnv }, { getPublishedPostTotals }] = await Promise.all([
+		import("../lib/api"),
+		import("@server/posts/service"),
+	]);
+	return getPublishedPostTotals(cfEnv);
 }
 
 export async function fetchPostsForStats(): Promise<PostStatsEntry[]> {

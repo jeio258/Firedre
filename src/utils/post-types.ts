@@ -41,6 +41,7 @@ export interface ApiPostListItem {
 	tags?: string[];
 	cover?: string;
 	path: string;
+	words?: number;
 	pin_order?: number;
 	pinned?: boolean;
 	password?: string;

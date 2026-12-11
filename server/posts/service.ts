@@ -58,6 +58,7 @@ function recordToListItem(row: PostRecord): PostListItem {
 		tags,
 		cover: row.cover || undefined,
 		path: encodePostPath(row.slug),
+		words: row.words ?? 0,
 		published: row.published ?? 0,
 		pin_order: row.pin_order ?? 0,
 		pinned: (row.pin_order ?? 0) > 0,
@@ -184,6 +185,29 @@ export async function listPosts(
 		total,
 		page,
 		pageSize,
+	};
+}
+
+export interface PublishedPostTotals {
+	count: number;
+	words: number;
+	lastActivity: string | null;
+}
+
+/** 已发布文章的聚合：篇数、总字数、最后活动时间（单条 SQL，不受列表分页上限影响） */
+export async function getPublishedPostTotals(
+	env: CloudflareEnv,
+): Promise<PublishedPostTotals> {
+	const row = await env.DB.prepare(
+		`SELECT COUNT(*) AS count,
+		        COALESCE(SUM(words), 0) AS words,
+		        MAX(COALESCE(NULLIF(updated, ''), date)) AS lastActivity
+		 FROM posts WHERE published = 1`,
+	).first<{ count: number; words: number; lastActivity: string | null }>();
+	return {
+		count: Number(row?.count ?? 0),
+		words: Number(row?.words ?? 0),
+		lastActivity: row?.lastActivity ?? null,
 	};
 }
 

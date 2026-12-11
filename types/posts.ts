@@ -63,6 +63,8 @@ export interface PostListItem {
 	tags?: string[];
 	cover?: string;
 	path: string;
+	/** 正文字数（渲染时统计，D1 posts.words） */
+	words?: number;
 
 	published: number;
 	top?: number | boolean;

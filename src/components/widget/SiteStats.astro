@@ -6,7 +6,7 @@ import I18nKey from "@/i18n/i18nKey";
 import { i18n } from "@/i18n/translation";
 import type { WidgetComponentConfig } from "@/types/config";
 import {
-	fetchPostsForStats,
+	fetchPostTotals,
 	getCategoryList,
 	getTagList,
 } from "@/utils/content-utils";
@@ -27,51 +27,21 @@ const settings =
 const siteStartDate =
 	settings.siteStartDate || siteConfig.siteStartDate || "2025-01-01";
 
-const [posts, categories, tags] = await Promise.all([
-	fetchPostsForStats(),
+const [totals, categories, tags] = await Promise.all([
+	fetchPostTotals(),
 	getCategoryList(),
 	getTagList(),
 ]);
 
-let totalWords = 0;
-for (const post of posts) {
-	const postDescription = String(
-		(post as { data?: { description?: string } }).data?.description || "",
-	);
-	if (postDescription) {
-		// 用描述估算字数
-		let text = postDescription
-			.replace(/```[\s\S]*?```/g, "")
-			.replace(/`[^`]*`/g, "")
-			.replace(/\s+/g, " ")
-			.trim();
-
-		// 分别计算中文字符和英文字符
-		const chineseChars = text.match(/[\u4e00-\u9fa5]/g) || [];
-		const englishChars = text.match(/[a-zA-Z]/g) || [];
-
-		totalWords += chineseChars.length + englishChars.length;
-	}
-}
+const totalWords = totals.words;
+const lastPostDate = totals.lastActivity
+	? new Date(totals.lastActivity).toISOString()
+	: null;
 
 // 格式化数字（添加千位分隔符）
 function formatNumber(num: number): string {
 	return num.toLocaleString();
 }
-
-const getActivityDate = (post: (typeof posts)[number]): Date => {
-	const { published, updated } = post.data;
-	if (updated && updated > published) return updated;
-	return published;
-};
-
-const lastActivityDate = posts.reduce<Date | null>((latest, post) => {
-	const current = getActivityDate(post);
-	if (!latest || current > latest) return current;
-	return latest;
-}, null);
-
-const lastPostDate = lastActivityDate ? lastActivityDate.toISOString() : null;
 
 const todayText = i18n(I18nKey.today);
 
@@ -79,7 +49,7 @@ const stats = [
 	{
 		icon: "material-symbols:article-outline",
 		label: i18n(I18nKey.siteStatsPostCount),
-		value: posts.length,
+		value: totals.count,
 	},
 	{
 		icon: "material-symbols:folder-outline",
