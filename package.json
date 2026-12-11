@@ -9,9 +9,9 @@
 	"scripts": {
 		"dev": "astro dev",
 		"start": "astro dev",
-		"check": "node scripts/unused-warn-guard.mjs && svelte-check --tsconfig ./tsconfig.svelte.json && node scripts/check-config.mjs && vitest run && tsc --noEmit -p tsconfig.server.json",
-		"check:config": "node scripts/check-config.mjs",
-		"check:bless": "node scripts/unused-warn-guard.mjs --update",
+		"check": "node tests/gates/unused-warn-guard.mjs && svelte-check --tsconfig ./tsconfig.svelte.json && node tests/gates/check-config.mjs && vitest run && tsc --noEmit -p tsconfig.server.json",
+		"check:config": "node tests/gates/check-config.mjs",
+		"check:bless": "node tests/gates/unused-warn-guard.mjs --update",
 		"verify": "pnpm check && pnpm type-check:server && pnpm test",
 		"build": "astro build && node scripts/postbuild.mjs",
 		"preview": "astro preview",
@@ -29,11 +29,11 @@
 		"deploy": "pnpm build && wrangler pages deploy dist --project-name firedre",
 		"deploy:dry": "pnpm build && wrangler pages deploy dist --project-name firedre --dry-run",
 		"check:svelte": "svelte-check --tsconfig ./tsconfig.svelte.json",
-		"qa:smoke": "node scripts/qa/run.mjs smoke",
-		"qa:visual": "node scripts/qa/run.mjs visual",
-		"qa:audit": "node scripts/qa/run.mjs audit",
-		"qa:baseline": "node scripts/qa/run.mjs baseline",
-		"qa:stale": "node scripts/qa/stale-class-refs.mjs"
+		"qa:smoke": "node tests/e2e/run.mjs smoke",
+		"qa:visual": "node tests/e2e/run.mjs visual",
+		"qa:audit": "node tests/e2e/run.mjs audit",
+		"qa:baseline": "node tests/e2e/run.mjs baseline",
+		"qa:stale": "node tests/e2e/baseline.mjs"
 	},
 	"dependencies": {
 		"@astrojs/svelte": "9.0.1",
