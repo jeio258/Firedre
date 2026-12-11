@@ -7,6 +7,24 @@ import {
 	splitMarkdown,
 } from "./frontmatter";
 
+/** 站点默认时区（与 shared/config/defaults/site.ts 的 timezone 一致） */
+const EXPORT_TZ_OFFSET = "+08:00";
+
+/**
+ * 日期归一为 ISO 8601：只写日期或缺少时区时补全，
+ * 避免 Halo / Hexo 等按严格 ISO 解析时丢弃条目。
+ */
+function normalizeExportDate(raw: string): string {
+	const value = raw.trim().replace(" ", "T");
+	if (!value) return "";
+	if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return `${value}T00:00:00${EXPORT_TZ_OFFSET}`;
+	if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(value)) {
+		const withSeconds = /T\d{2}:\d{2}:\d{2}$/.test(value) ? value : `${value}:00`;
+		return `${withSeconds}${EXPORT_TZ_OFFSET}`;
+	}
+	return value;
+}
+
 export interface ExportedPost {
 	slug: string;
 	filename: string;
@@ -25,6 +43,7 @@ interface PostRow {
 	fm_json: string;
 	r2_key: string;
 	author_id: string | null;
+	pin_order: number;
 	updated_at: string;
 }
 
@@ -57,7 +76,7 @@ export async function buildExportMarkdown(
 	slug: string,
 ): Promise<ExportedPost | null> {
 	const row = await env.DB.prepare(
-		`SELECT slug, title, date, updated, published, password, fm_json, r2_key, author_id, updated_at
+		`SELECT slug, title, date, updated, published, password, fm_json, r2_key, author_id, pin_order, updated_at
 		 FROM posts WHERE slug = ?`,
 	)
 		.bind(slug)
@@ -72,31 +91,41 @@ export async function buildExportMarkdown(
 	const { frontmatter: sourceFm, content } = splitMarkdown(source);
 	const d1Fm = parseFmJson(row.fm_json);
 
-	const merged: PostFrontmatter = {
-		...d1Fm,
-		...sourceFm,
-		title: String(sourceFm.title || d1Fm.title || row.title || ""),
-		published: String(
-			sourceFm.published || sourceFm.date || d1Fm.published || row.date || "",
-		),
-	};
-
 	const categories =
-		normalizeCategories(merged.categories) ??
-		(merged.category ? [String(merged.category)] : []);
-	const tags = normalizeTags(merged.tags) ?? [];
+		normalizeCategories(sourceFm.categories ?? d1Fm.categories) ??
+		(sourceFm.category || d1Fm.category
+			? [String(sourceFm.category || d1Fm.category)]
+			: []);
+	const tags = normalizeTags(sourceFm.tags ?? d1Fm.tags) ?? [];
+
+	// 导出用通用 frontmatter：只保留跨平台可识别的字段
+	// （Halo / Hexo / Hugo 等按 title + date 校验，published 不是标准键）
+	const title = String(sourceFm.title || d1Fm.title || row.title || "");
+	const dateRaw = String(
+		sourceFm.date || sourceFm.published || d1Fm.date || d1Fm.published || row.date || "",
+	);
+	const updatedRaw = String(sourceFm.updated || d1Fm.updated || row.updated || "");
+	const cover = String(sourceFm.cover || sourceFm.image || d1Fm.cover || d1Fm.image || "");
+	const summary = String(
+		sourceFm.summary || sourceFm.excerpt || sourceFm.description ||
+		d1Fm.summary || d1Fm.excerpt || d1Fm.description || "",
+	);
+	const password = String(sourceFm.password || d1Fm.password || row.password || "");
+
+	const merged: PostFrontmatter = { title };
+	const dateIso = normalizeExportDate(dateRaw);
+	const updatedIso = normalizeExportDate(updatedRaw);
+	if (dateIso) merged.date = dateIso;
+	if (updatedIso) merged.updated = updatedIso;
 	if (categories.length) merged.categories = categories;
 	if (tags.length) merged.tags = tags;
-
-	const password = String(merged.password || row.password || "");
+	if (cover) merged.cover = cover;
+	if (summary) merged.summary = summary;
 	if (password) merged.password = password;
-
+	merged.slug = row.slug;
+	if (row.pin_order > 0) merged.pin_order = row.pin_order;
 	// 草稿状态以 D1 为准：库里有 draft 但已发布时移除，库里未发布时补 draft: true
-	if (row.published === 1) {
-		delete merged.draft;
-	} else {
-		merged.draft = true;
-	}
+	if (row.published !== 1) merged.draft = true;
 
 	return {
 		slug: row.slug,

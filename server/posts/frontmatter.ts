@@ -72,13 +72,51 @@ function parseScalar(value: string): YamlScalar {
 	return unquoted;
 }
 
+/**
+ * 统一到跨平台可识别的键：published→date、image→cover、excerpt/description→summary。
+ * 站点专有键（password/series/comment/pinned 等）原样保留，外部平台忽略即可。
+ * 读取端统一走这里，因此存量内容无需批量改写。
+ */
+export function canonicalizeFrontmatter(
+	fm: PostFrontmatter,
+): PostFrontmatter {
+	const out: PostFrontmatter = { ...fm };
+
+	const date = fm.date || fm.published;
+	if (date) out.date = String(date);
+	else delete out.date;
+	delete out.published;
+
+	const cover = fm.cover || fm.image;
+	if (cover) out.cover = String(cover);
+	else delete out.cover;
+	delete out.image;
+
+	const summary = fm.summary || fm.excerpt || fm.description;
+	if (summary) out.summary = String(summary);
+	else delete out.summary;
+	delete out.excerpt;
+	delete out.description;
+
+	const categories = normalizeCategories(fm.categories ?? fm.category);
+	if (categories) out.categories = categories;
+	else delete out.categories;
+	delete out.category;
+
+	const tags = normalizeTags(fm.tags);
+	if (tags) out.tags = tags;
+	else delete out.tags;
+
+	return out;
+}
+
 export function splitMarkdown(source: string) {
 	const match = source.match(FRONTMATTER_RE);
 	if (!match) return { frontmatter: {} as PostFrontmatter, content: source };
 
 	const parsed = parseSimpleYaml(match[1]);
 	return {
-		frontmatter: parsed as PostFrontmatter,
+		frontmatter: canonicalizeFrontmatter(parsed as PostFrontmatter),
 		content: match[2],
 	};
 }
@@ -166,7 +204,8 @@ export function serializeFrontmatter(fm: PostFrontmatter, content: string) {
 			for (const item of value) lines.push(`  - ${item}`);
 			continue;
 		}
-		if (typeof value === "string" && /[:#]/.test(value))
+		// 仅在会破坏 YAML 纯量时才加引号：开头特殊字符、`冒号+空格`、`空格+井号`、结尾冒号
+		if (typeof value === "string" && /^[-?:,\[\]{}#&*!|>'"%@`]|: | #|:$/.test(value))
 			lines.push(`${key}: "${value.replace(/"/g, '\\"')}"`);
 		else lines.push(`${key}: ${value}`);
 	}

@@ -45,10 +45,53 @@ describe("导出 Markdown", () => {
 		expect(out?.published).toBe(true);
 		expect(out?.markdown.startsWith("---\n")).toBe(true);
 		expect(out?.markdown).toContain("title: 标题甲");
-		expect(out?.markdown).toContain("date: 2026-01-01");
+		expect(out?.markdown).toMatch(/^date: 2026-01-01T00:00:00\+08:00$/m);
 		expect(out?.markdown).toContain("正文 标题甲");
 		// 已发布文章不应带 draft 标志
 		expect(out?.markdown).not.toMatch(/^draft:/m);
+	});
+
+	it("frontmatter 为通用格式：date/slug/cover/summary，且不含内部派生键", async () => {
+		seedUser("u1");
+		await upsertPost(
+			env as never,
+			"fff99999",
+			`---\ntitle: 通用格式\ndate: 2026-03-01\ntags: [a, b]\ncategories: [技术]\nimage: https://x.test/c.png\nexcerpt: 摘要文本\n---\n\n正文\n`,
+		);
+		const out = await buildExportMarkdown(env as never, "fff99999");
+		const md = out?.markdown || "";
+		expect(md).toMatch(/^date: 2026-03-01T00:00:00\+08:00$/m);
+		expect(md).toMatch(/^slug: fff99999$/m);
+		expect(md).toMatch(/^cover: /m);
+		expect(md).toMatch(/^summary: 摘要文本$/m);
+		expect(md).not.toMatch(/^published:/m);
+		expect(md).not.toMatch(/^words:/m);
+		expect(md).not.toMatch(/^minutes:/m);
+		expect(md).not.toMatch(/^excerpt:/m);
+		expect(md).not.toMatch(/^image:/m);
+	});
+
+	it("置顶以 pin_order 导出；未置顶不输出该键", async () => {
+		seedUser("u1");
+		await upsertPost(env as never, "pin11111", source("置顶文"));
+		db.prepare("UPDATE posts SET pin_order = 5 WHERE slug = ?").run("pin11111");
+		const pinnedOut = await buildExportMarkdown(env as never, "pin11111");
+		expect(pinnedOut?.markdown).toMatch(/^pin_order: 5$/m);
+
+		await upsertPost(env as never, "pin22222", source("普通文"));
+		const plainOut = await buildExportMarkdown(env as never, "pin22222");
+		expect(plainOut?.markdown).not.toMatch(/^pin_order:/m);
+	});
+
+	it("导入时 pinned/top 归一为 pin_order（读取别名）", async () => {
+		seedUser("u1");
+		const { upsertPost: up } = await import("../server/posts/service");
+		await up(env as never, "alias1", source("别名置顶", "\npinned: true"));
+		const a = db.prepare("SELECT pin_order FROM posts WHERE slug='alias1'").get() as { pin_order: number };
+		expect(a.pin_order).toBe(1);
+		await up(env as never, "alias2", source("top 置顶", "\ntop: 3"));
+		const b = db.prepare("SELECT pin_order FROM posts WHERE slug='alias2'").get() as { pin_order: number };
+		expect(b.pin_order).toBe(3);
 	});
 
 	it("草稿导出带 draft: true（重新导入仍是草稿）", async () => {

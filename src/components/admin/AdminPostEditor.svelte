@@ -63,6 +63,7 @@ let image = $state("");
 let password = $state("");
 let passwordHint = $state("");
 let pinned = $state(false);
+let pinOrder = $state(0);
 let draft = $state(false);
 let hidden = $state(false);
 let series = $state("");
@@ -239,11 +240,12 @@ async function load() {
 		const loadedTags = parseStringList(fm.tags);
 		tags = loadedTags.length ? loadedTags : parseStringList(post.tags);
 		description = post.description || "";
-		image = (fm.image as string | undefined) || post.cover || "";
+		image = (fm.cover as string | undefined) || (fm.image as string | undefined) || post.cover || "";
 		coverAuto = !image.trim() || image.trim() === "api";
 		password = (fm.password as string | undefined) || "";
 		passwordHint = (fm.passwordHint as string | undefined) || "";
-		pinned = fm.pinned === true || (post.pin_order ?? 0) > 0;
+		pinOrder = Number(post.pin_order ?? fm.pin_order ?? 0) || 0;
+		pinned = fm.pinned === true || pinOrder > 0;
 		draft = fm.draft === true;
 		hidden = fm.hidden === true;
 		series = String(fm.series || "");
@@ -278,20 +280,22 @@ async function initEditor() {
 }
 
 function buildFrontmatter(): Record<string, unknown> {
+	// 统一写通用键：date / cover / summary；站点专有键照旧附加
 	const fm: Record<string, unknown> = {
 		title,
-		published,
+		date: published,
 		categories,
 		tags,
-		pinned,
+		// 置顶真源为 pin_order（数字）；pinned 仅作读取别名保留
+		pin_order: pinned ? (pinOrder > 0 ? pinOrder : 1) : 0,
 		draft,
 		comment,
 	};
 
 	if (hidden) fm.hidden = true;
 	if (updated) fm.updated = updated;
-	if (description.trim()) fm.description = description.trim();
-	if (image.trim()) fm.image = image.trim();
+	if (description.trim()) fm.summary = description.trim();
+	if (image.trim()) fm.cover = image.trim();
 	if (password.trim()) fm.password = password.trim();
 	if (passwordHint.trim()) fm.passwordHint = passwordHint.trim();
 	if (series.trim()) {
