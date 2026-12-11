@@ -1,10 +1,15 @@
 ---
 title: Firedre：运行在 Cloudflare 上的动态博客系统
-published: 2026-08-31
-image: https://tc.alcy.cc/tc/20260429/0c0f723777b9c6cf7fd2baa16fa5f111.webp
-description: Firedre 是运行在 Cloudflare 上的动态博客系统：Astro 7 SSR + D1 + R2 + 完整后台管理，文章、相册、友链、动态、公告、站点设置全部后台直改，保存即时生效，无需重新部署。
-tags: [Astro, Cloudflare, 博客, 部署]
-category: 技术
+date: 2026-08-31T00:00:00+08:00
+cover: https://tc.alcy.cc/tc/20260429/0c0f723777b9c6cf7fd2baa16fa5f111.webp
+summary: Firedre 是运行在 Cloudflare 上的动态博客系统：Astro 7 SSR + D1 + R2 + 完整后台管理，文章、相册、友链、动态、公告、站点设置全部后台直改，保存即时生效，无需重新部署。
+categories:
+  - 技术
+tags:
+  - Astro
+  - Cloudflare
+  - 博客
+  - 部署
 slug: firedre
 ---
 
