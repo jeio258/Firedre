@@ -79,14 +79,20 @@ function setPrevNext(posts: PostForList[]): PostForList[] {
 	return posts;
 }
 
-export async function getSortedPosts(): Promise<PostForList[]> {
-	const items = sortPosts(await fetchPostsList({ pageSize: 200 }));
-	return setPrevNext(items.map(apiPostToPostForList));
-}
-
-export async function getSortedPostsList(): Promise<PostForList[]> {
+/** 全部已发布文章的取数 + 排序（唯一实现），带 prev/next 时由调用方补齐 */
+async function loadSortedPosts(): Promise<PostForList[]> {
 	const items = sortPosts(await fetchPostsList({ pageSize: 200 }));
 	return items.map(apiPostToPostForList);
+}
+
+/** 全部已发布文章，按 pin_order/日期排序，并写入 prevSlug/nextSlug 链 */
+export async function getSortedPosts(): Promise<PostForList[]> {
+	return setPrevNext(await loadSortedPosts());
+}
+
+/** 全部已发布文章，按 pin_order/日期排序，不含 prevSlug/nextSlug */
+export async function getSortedPostsList(): Promise<PostForList[]> {
+	return loadSortedPosts();
 }
 
 export type Tag = {
@@ -197,7 +203,7 @@ export async function getSeriesPosts(
 	return { seriesName, posts, currentIndex };
 }
 
-// Intl.Segmenter 构造较重（微基准 ~7.9µs/次），而 getRelatedPosts 每文章页会对至多 200 篇
+// Intl.Segmenter 构造较重（微基准 ~7.9µs/次），而 getRelatedPosts 每文章页会对全量文章
 // 标题各分词一次 → 单例化构造器 + 按标题缓存分词结果（纯函数、输出等价）：
 // 同一标题跨页只分词一次，把 O(页数 × 篇数) 的分词降为 O(篇数)。惰性创建，避免模块加载期开销。
 let zhWordSegmenter: Intl.Segmenter | undefined;
@@ -296,23 +302,7 @@ export async function getRelatedPosts(
 	return result;
 }
 
-type PostStatsEntry = {
-	id: string;
-	data: { published: Date; updated?: Date; description?: string; words?: number };
-};
-
-function toPostStats(items: ApiPostListItem[]): PostStatsEntry[] {
-	return items.map((p) => ({
-		id: p.slug,
-		data: {
-			published: new Date(p.date || 0),
-			updated: p.updated ? new Date(p.updated) : undefined,
-			description: p.description ?? p.excerpt ?? "",
-			words: p.words ?? 0,
-		},
-	}));
-}
-
+/** 站点统计聚合：篇数、总字数、最后活动时间（单条 SQL，不受分页上限影响） */
 export async function fetchPostTotals(): Promise<{
 	count: number;
 	words: number;
@@ -323,30 +313,4 @@ export async function fetchPostTotals(): Promise<{
 		import("@server/posts/service"),
 	]);
 	return getPublishedPostTotals(cfEnv);
-}
-
-export async function fetchPostsForStats(): Promise<PostStatsEntry[]> {
-	// SSR：isolate 版本缓存（内容/配置变更即失效，TTL 兜底）——SiteStats 每页都取全量，
-	// 缓存后避免每次渲染都打一次 D1；客户端路径走 HTTP 端点的既有缓存，不在此缓存
-	if (import.meta.env.SSR) {
-		const [
-			{ cfEnv },
-			{ getSettingsVersionCached },
-			{ readIsolateCache, writeIsolateCache },
-		] = await Promise.all([
-			import("../lib/api"),
-			import("@server/settings/service"),
-			import("@server/utils/isolateCache"),
-		]);
-		const version = await getSettingsVersionCached(cfEnv).catch(() => "");
-		const cached = readIsolateCache<PostStatsEntry[]>(
-			"content.postsForStats",
-			version,
-		);
-		if (cached !== undefined) return cached;
-		const value = toPostStats(await fetchPostsList({ pageSize: 200 }));
-		writeIsolateCache("content.postsForStats", version, value);
-		return value;
-	}
-	return toPostStats(await fetchPostsList({ pageSize: 200 }));
 }

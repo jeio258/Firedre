@@ -188,15 +188,24 @@ export async function listPosts(
 	};
 }
 
+/**
+ * 全量已发布文章元数据（无分页上限）：RSS、全站字数/篇数等「全量语义」调用方专用。
+ * 与 listPosts 共用同一行→列表项映射与排序，仅省去分页 COUNT/LIMIT；
+ * 需要分页的调用方仍走 listPosts，不得用本函数模拟分页。
+ */
 export interface PublishedPostTotals {
 	count: number;
 	words: number;
 	lastActivity: string | null;
 }
 
-/** 已发布文章的聚合：篇数、总字数、最后活动时间（单条 SQL，不受列表分页上限影响） */
+/**
+ * 已发布文章的聚合：篇数、总字数、最后活动时间（单条 SQL，不受列表分页上限影响）。
+ * 只依赖 DB：参数为任何带 DB 的环境对象，后台聚合可直接以裸 D1Database 复用同一口径，
+ * 全站字数口径只存在于此处的 SUM 查询。
+ */
 export async function getPublishedPostTotals(
-	env: CloudflareEnv,
+	env: Pick<CloudflareEnv, "DB">,
 ): Promise<PublishedPostTotals> {
 	const row = await env.DB.prepare(
 		`SELECT COUNT(*) AS count,
@@ -464,9 +473,7 @@ export async function upsertPost(
 	const categories = resolveCategories(frontmatter) ?? [];
 	const tags = normalizeTags(frontmatter.tags) ?? [];
 	const plain = stripMarkdown(content);
-	const pinOrder = normalizePinOrder(
-		frontmatter.pin_order ?? 0,
-	);
+	const pinOrder = normalizePinOrder(frontmatter.pin_order ?? 0);
 
 	// 渲染一次以获取 words/minutes（尽力而为，失败不阻断保存）
 	let words = 0;

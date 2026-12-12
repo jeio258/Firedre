@@ -5,18 +5,18 @@ export const fontsList: FontDefinition[] = [
 		name: "Zen Maru Gothic",
 		cssVariable: "--font-zen-maru-gothic",
 		provider: "fontsource",
-		weights: ["300", "400", "500", "600", "700"],
+		weights: ["700"],
 		styles: ["normal"],
-		subsets: ["latin", "cyrillic"],
+		subsets: ["latin"],
 		fallbacks: ["sans-serif"],
 	},
 	{
 		name: "Inter",
 		cssVariable: "--font-inter",
 		provider: "fontsource",
-		weights: ["300", "400", "500", "600", "700"],
+		weights: ["400"],
 		styles: ["normal"],
-		subsets: ["latin", "cyrillic"],
+		subsets: ["latin"],
 		fallbacks: ["sans-serif"],
 	},
 	{
@@ -25,7 +25,7 @@ export const fontsList: FontDefinition[] = [
 		provider: "fontsource",
 		weights: ["400", "700"],
 		styles: ["normal"],
-		subsets: ["latin", "cyrillic"],
+		subsets: ["latin"],
 		fallbacks: [
 			"ui-monospace",
 			"SFMono-Regular",
@@ -77,8 +77,8 @@ export const fontConfig: FontSelectionConfig = {
 	// 字体定义保留在 fontsList，需要时可在后台重新选回（届时 LCP 会回升）。
 	selected: [],
 
-	bannerTitleFont: "--font-zen-maru-gothic",
-	bannerSubtitleFont: "--font-inter",
+	bannerTitleFont: "",
+	bannerSubtitleFont: "",
 	navbarTitleFont: "",
 	codeFont: "--font-jetbrains-mono",
 };

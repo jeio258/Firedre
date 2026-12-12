@@ -1,4 +1,5 @@
 import type { CloudflareEnv } from "../../types/env";
+import { getPublishedPostTotals } from "../posts/service";
 import { parseStringListOrEmpty } from "../utils/json";
 
 // ── 后台仪表盘聚合统计 ──
@@ -20,7 +21,8 @@ export async function collectAdminStats(db: CloudflareEnv["DB"]) {
 	}
 
 	const [
-		postRows,
+		totals,
+		draftRow,
 		trendRows,
 		catRows,
 		topRows,
@@ -28,11 +30,12 @@ export async function collectAdminStats(db: CloudflareEnv["DB"]) {
 		dynCount,
 		frCount,
 		albCount,
-		wordTotal,
 	] = await Promise.all([
+		// 已发布篇数与总字数：与内容层共用 posts/service 的同一口径，不在此重复 SUM
+		getPublishedPostTotals({ DB: db }),
 		db
-			.prepare("SELECT published, COUNT(*) AS c FROM posts GROUP BY published")
-			.all<{ published: number; c: number }>(),
+			.prepare("SELECT COUNT(*) AS c FROM posts WHERE published != 1")
+			.first<{ c: number }>(),
 		db
 			.prepare("SELECT date, published FROM posts")
 			.all<{ date: string; published: number }>(),
@@ -71,20 +74,12 @@ export async function collectAdminStats(db: CloudflareEnv["DB"]) {
 			)
 			.first<{ c: number; e: number }>(),
 		db.prepare("SELECT COUNT(*) AS c FROM albums").first<{ c: number }>(),
-		db
-			.prepare(
-				"SELECT COALESCE(SUM(words), 0) AS total FROM posts WHERE published = 1",
-			)
-			.first<{ total: number }>(),
 	]);
 
-	let published = 0;
-	let draft = 0;
-	const words = wordTotal?.total ?? 0;
-	for (const r of postRows.results || []) {
-		if (r.published === 1) published += r.c;
-		else draft += r.c;
-	}
+	// published / words 来自 getPublishedPostTotals，draft 为其余（published != 1）行
+	const published = totals.count;
+	const words = totals.words;
+	const draft = Number(draftRow?.c ?? 0);
 
 	for (const r of trendRows.results || []) {
 		if (!r.date) continue;

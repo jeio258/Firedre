@@ -97,7 +97,7 @@ export function apiPostToPostForList(item: ApiPostListItem): PostForList {
 					? dateValue(fm.updated ?? item.updated)
 					: undefined,
 			draft: bool(fm.draft, false),
-			description: item.description ?? item.excerpt ?? str(fm.description),
+			description: item.description ?? item.excerpt ?? "",
 			image: item.cover ?? str(fm.image),
 			tags: item.tags ?? (Array.isArray(fm.tags) ? fm.tags.map(String) : []),
 			category: category || null,

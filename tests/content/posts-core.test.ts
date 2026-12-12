@@ -76,7 +76,6 @@ vi.mock("@server/posts/service", () => ({
 }));
 
 import { renderMarkdown } from "../../server/posts/render";
-import { fetchPostsForStats } from "../../src/utils/content-utils";
 import { makeD1 } from "../helpers/d1";
 import { applyMigrations } from "../helpers/migrations";
 import { makeR2 } from "../helpers/r2";
@@ -258,39 +257,6 @@ describe("posts-render", () => {
 		);
 		expect(out.html).not.toContain("<script");
 		expect(out.html).toContain("后文");
-	});
-});
-
-describe("posts-for-stats", () => {
-	const ITEM = {
-		slug: "a",
-		title: "A",
-		date: "2026-01-02T00:00:00.000Z",
-		description: "d",
-		path: "/posts/a/",
-	};
-
-	beforeEach(() => {
-		h.items = [ITEM];
-		h.calls = 0;
-	});
-
-	it("同版本二次调用命中缓存（不再打 D1）", async () => {
-		h.version = "st.v1";
-		const a = await fetchPostsForStats();
-		expect(h.calls).toBe(1);
-		expect(a[0].id).toBe("a");
-		const b = await fetchPostsForStats();
-		expect(h.calls).toBe(1);
-		expect(b).toEqual(a);
-	});
-
-	it("版本变化后失效并重查", async () => {
-		h.version = "st.v2";
-		await fetchPostsForStats();
-		h.version = "st.v3";
-		await fetchPostsForStats();
-		expect(h.calls).toBe(2);
 	});
 });
 

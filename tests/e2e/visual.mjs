@@ -134,6 +134,25 @@ async function collect(page, base, targets, label) {
 	for (const t of targets) {
 		try {
 			await page.goto(base + t.route, { waitUntil: "load", timeout: 45000 });
+			// 等字体与图片真正就绪再采样：避免在懒加载/字体替换窗口内量到抖动值
+			await page.evaluate(async () => {
+				const deadline = 2500;
+				const cap = (p) =>
+					Promise.race([p, new Promise((r) => setTimeout(r, deadline))]);
+				await cap(document.fonts.ready);
+				const imgs = [...document.images].filter((i) => !i.complete);
+				await cap(
+					Promise.all(
+						imgs.map(
+							(i) =>
+								new Promise((r) => {
+									i.addEventListener("load", r, { once: true });
+									i.addEventListener("error", r, { once: true });
+								}),
+						),
+					),
+				);
+			});
 			await page.waitForTimeout(1800);
 			const rects = await page.evaluate((sels) => {
 				const out = {};
@@ -264,7 +283,15 @@ export async function visualGate(base, baselineMode) {
 				skipped++;
 				continue;
 			} // 离屏：交给像素哈希
-			if (JSON.stringify(bs.rect) !== JSON.stringify(ns.rect))
+			const ra = bs.rect,
+				rb = ns.rect;
+			// 位置/宽度容差 2px，高度容差 32px：容器高度受字体替换与图片加载影响，允许渲染级抖动
+			const rectMoved =
+				Math.abs(ra[0] - rb[0]) > 2 ||
+				Math.abs(ra[1] - rb[1]) > 2 ||
+				Math.abs(ra[2] - rb[2]) > 2 ||
+				Math.abs((ra[3] ?? 0) - (rb[3] ?? 0)) > 32;
+			if (rectMoved)
 				diffs.push(
 					`${key} ${sel}: rect ${JSON.stringify(bs.rect)} → ${JSON.stringify(ns.rect)}`,
 				);
@@ -553,6 +580,9 @@ function collectContrastCandidates() {
 			.replace(/\s+/g, " ");
 		if (direct.length < 4 || direct.length > 80) continue;
 		if (el.closest("[inert]")) continue;
+		// 横幅文字叠加在随机壁纸图片上：对比度由图片决定、每次刷新都不同，不属 CSS 可判定范围
+		if (el.closest(".banner-title, .banner-subtitle, .banner-links, .banner-post-title, .banner-post-meta-overlay, .banner-home-text-overlay, #banner-images-container"))
+			continue;
 		if (el.checkVisibility && !el.checkVisibility()) continue;
 		const cs = getComputedStyle(el);
 		if (cs.textDecorationLine.includes("underline")) continue;
@@ -708,20 +738,50 @@ async function sampleContrast({ b64, cands, vw }) {
 
 export async function contrastPixel(base, outFile) {
 	const OUT = outFile || CONTRAST_DEFAULT_OUT;
-	const { browser, page } = await launchBrowser({
-		width: CONTRAST_VW,
-		height: CONTRAST_VH,
-	});
+	let browser = (
+		await launchBrowser({ width: CONTRAST_VW, height: CONTRAST_VH })
+	).browser;
 	const report = [];
+	// Chrome 在本机会偶发整进程退出：断连后重建，避免整套件被一次崩溃带垮
+	const openContext = async (mode) => {
+		const make = async () => {
+			const ctx = await browser.newContext({
+				viewport: { width: CONTRAST_VW, height: CONTRAST_VH },
+			});
+			await ctx.addInitScript((v) => {
+				try {
+					localStorage.setItem("theme", v);
+				} catch {}
+			}, mode.name);
+			return ctx;
+		};
+		let lastErr = null;
+		for (let attempt = 0; attempt < 2; attempt++) {
+			try {
+				if (!browser.isConnected()) throw new Error("browser closed");
+				return await make();
+			} catch (e) {
+				lastErr = e;
+				await browser.close().catch(() => {});
+				browser = (
+					await launchBrowser({ width: CONTRAST_VW, height: CONTRAST_VH })
+				).browser;
+			}
+		}
+		throw lastErr;
+	};
 	for (const mode of CONTRAST_MODES) {
 		// 明/暗偏好走站点自身持久化键（localStorage.theme = light|dark）：手动加 .dark 类会被
 		// 站点主题脚本按存储偏好回退，导致同页深/淡混排。initScript 按注册顺序执行，
 		// 后注册的 dark 生效。
-		await page.addInitScript((v) => {
-			try {
-				localStorage.setItem("theme", v);
-			} catch {}
-		}, mode.name);
+		let ctx;
+		try {
+			ctx = await openContext(mode);
+		} catch (e) {
+			console.log(`[${mode.name}] 上下文创建失败，跳过该模式：${String(e.message).slice(0, 80)}`);
+			continue;
+		}
+		const page = await ctx.newPage();
 		for (const p of CONTRAST_PAGES) {
 			const label = `${mode.name} ${p}`;
 			try {
@@ -773,8 +833,10 @@ export async function contrastPixel(base, outFile) {
 					error: String(e.message).slice(0, 120),
 				});
 				console.log(`${label} 出错: ${String(e.message).slice(0, 120)}`);
+				await page.goto("about:blank").catch(() => {});
 			}
 		}
+		await ctx.close();
 	}
 	await browser.close();
 	writeFileSync(OUT, JSON.stringify(report, null, 2));

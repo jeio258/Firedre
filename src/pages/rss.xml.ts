@@ -28,9 +28,10 @@ export async function GET(context: APIContext): Promise<Response> {
 	const { cfEnv } = await import("../lib/api");
 
 	// D1 不可用时降级输出仅频道信息的 feed，而非裸 500
+	// 已发布文章（按页取，上限 200），仅用元数据不读 R2
 	let posts: Awaited<ReturnType<typeof listPosts>>["posts"] = [];
 	try {
-		({ posts } = await listPosts(cfEnv, { pageSize: 200 }));
+		posts = (await listPosts(cfEnv, { pageSize: 200 })).posts;
 	} catch {
 		// 文章读取失败不影响 feed 输出
 	}
@@ -47,7 +48,7 @@ export async function GET(context: APIContext): Promise<Response> {
 		// 版本读取失败不影响 feed 输出
 	}
 
-	// 仅用 D1 元数据 + 摘要：不读 R2、不渲染正文，避免 200 篇串行渲染
+	// 仅用 D1 元数据 + 摘要：不读 R2、不渲染正文（全量已发布文章同样不渲染，避免串行渲染）
 	// 手写 RSS 2.0 生成：移除 @astrojs/rss（及其 zod 依赖）以缩小 SSR worker 体积
 	const items = posts
 		.map((post) => {
