@@ -39,7 +39,7 @@ function startCountdown() {
 onDestroy(() => clearInterval(timer));
 
 const inputClass =
-	"w-full px-4 py-3 text-[15px] bg-transparent border border-black/10 dark:border-white/10 rounded-lg outline-none transition-colors focus:ring-2 focus:ring-(--primary) focus:border-(--primary) placeholder:opacity-50 text-90";
+	"w-full px-4 py-3 text-[16px] bg-transparent border border-black/10 dark:border-white/10 rounded-lg outline-none transition-colors focus:ring-2 focus:ring-(--primary) focus:border-(--primary) placeholder:opacity-50 text-90";
 
 onMount(async () => {
 	try {

@@ -17,18 +17,21 @@ const results = [];
 export async function resolveChromiumExecutable() {
 	const fromEnv = process.env.CHROME_PATH;
 	if (fromEnv && existsSync(fromEnv)) return fromEnv;
+	// 系统完整 Chrome 优先：子进程更少、渲染路径与真实用户一致
+	for (const p of [
+		"/usr/bin/google-chrome",
+		"/usr/bin/google-chrome-stable",
+		"/opt/google/chrome/chrome",
+		"/usr/bin/chromium",
+		"/usr/bin/chromium-browser",
+	]) {
+		if (existsSync(p)) return p;
+	}
 	try {
 		const { chromium } = await import("playwright");
 		const executablePath = chromium.executablePath();
 		if (executablePath && existsSync(executablePath)) return executablePath;
 	} catch {}
-	for (const p of [
-		"/usr/bin/google-chrome",
-		"/usr/bin/google-chrome-stable",
-		"/usr/bin/chromium",
-	]) {
-		if (existsSync(p)) return p;
-	}
 	return null;
 }
 

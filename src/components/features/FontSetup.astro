@@ -20,8 +20,9 @@ const selectedIds: string[] =
 			: [fontCfg.selected]
 		: [];
 
-const SYSTEM_FONT_STACK =
-	"system-ui, -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif";
+// 单一真源：正文系统字体栈统一由 main.css 的 --font-sans 定义（Windows 命中雅黑 UI、
+// macOS 命中苹方、Linux 命中 Noto CJK），此处不再另写一份，避免两套栈回退路径不一致
+const SYSTEM_FONT_STACK = "var(--font-sans, system-ui, sans-serif)";
 
 const MONO_FONT_STACK =
 	'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace';

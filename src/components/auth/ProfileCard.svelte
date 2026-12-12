@@ -228,7 +228,7 @@ async function logout() {
 					maxlength="30"
 					required
 					bind:value={name}
-					class="w-full px-4 py-2.5 text-[15px] bg-transparent border border-black/10 dark:border-white/10 rounded-lg outline-none transition-colors focus:ring-2 focus:ring-(--primary) focus:border-(--primary)"
+					class="w-full px-4 py-2.5 text-[16px] bg-transparent border border-black/10 dark:border-white/10 rounded-lg outline-none transition-colors focus:ring-2 focus:ring-(--primary) focus:border-(--primary)"
 				/>
 			</label>
 			<label class="block">
@@ -238,7 +238,7 @@ async function logout() {
 					maxlength="500"
 					bind:value={avatar}
 					placeholder="/avatar.png"
-					class="w-full px-4 py-2.5 text-[15px] bg-transparent border border-black/10 dark:border-white/10 rounded-lg outline-none transition-colors focus:ring-2 focus:ring-(--primary) focus:border-(--primary)"
+					class="w-full px-4 py-2.5 text-[16px] bg-transparent border border-black/10 dark:border-white/10 rounded-lg outline-none transition-colors focus:ring-2 focus:ring-(--primary) focus:border-(--primary)"
 				/>
 			</label>
 			<label class="block">
@@ -247,7 +247,7 @@ async function logout() {
 					rows="3"
 					maxlength="500"
 					bind:value={bio}
-					class="w-full px-4 py-2.5 text-[15px] bg-transparent border border-black/10 dark:border-white/10 rounded-lg outline-none transition-colors focus:ring-2 focus:ring-(--primary) focus:border-(--primary) resize-y"
+					class="w-full px-4 py-2.5 text-[16px] bg-transparent border border-black/10 dark:border-white/10 rounded-lg outline-none transition-colors focus:ring-2 focus:ring-(--primary) focus:border-(--primary) resize-y"
 				></textarea>
 			</label>
 		</div>
@@ -280,7 +280,7 @@ async function logout() {
 					autocomplete="current-password"
 					required
 					bind:value={curPw}
-					class="w-full px-4 py-2.5 text-[15px] bg-transparent border border-black/10 dark:border-white/10 rounded-lg outline-none transition-colors focus:ring-2 focus:ring-(--primary) focus:border-(--primary)"
+					class="w-full px-4 py-2.5 text-[16px] bg-transparent border border-black/10 dark:border-white/10 rounded-lg outline-none transition-colors focus:ring-2 focus:ring-(--primary) focus:border-(--primary)"
 				/>
 			</label>
 			<label class="block">
@@ -291,7 +291,7 @@ async function logout() {
 					required
 					minlength="8"
 					bind:value={newPw}
-					class="w-full px-4 py-2.5 text-[15px] bg-transparent border border-black/10 dark:border-white/10 rounded-lg outline-none transition-colors focus:ring-2 focus:ring-(--primary) focus:border-(--primary)"
+					class="w-full px-4 py-2.5 text-[16px] bg-transparent border border-black/10 dark:border-white/10 rounded-lg outline-none transition-colors focus:ring-2 focus:ring-(--primary) focus:border-(--primary)"
 				/>
 			</label>
 			<label class="block">
@@ -301,7 +301,7 @@ async function logout() {
 					autocomplete="new-password"
 					required
 					bind:value={confirmPw}
-					class="w-full px-4 py-2.5 text-[15px] bg-transparent border border-black/10 dark:border-white/10 rounded-lg outline-none transition-colors focus:ring-2 focus:ring-(--primary) focus:border-(--primary)"
+					class="w-full px-4 py-2.5 text-[16px] bg-transparent border border-black/10 dark:border-white/10 rounded-lg outline-none transition-colors focus:ring-2 focus:ring-(--primary) focus:border-(--primary)"
 				/>
 			</label>
 		</div>

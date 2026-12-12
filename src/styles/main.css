@@ -17,12 +17,32 @@
 
 @plugin '@tailwindcss/typography';
 
+/* 统一入口：全站字体只由 --font-sans 决定。
+   主题里存在未分层（unlayered）的 body 字体规则，分层规则无法覆盖，故这里同样不分层 */
+html body {
+	font-family: var(--font-sans);
+}
+
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
+  /* 字号对齐：Windows 系统缩放 125% 时，只有 4 的倍数落在整数设备像素上
+     （12→15、16→20、20→25、24→30、28→35）。13/14/15/18px 会落在半像素上发糊 */
+  --text-xs: 12px;
+  --text-sm: 12px;
+  --text-base: 16px;
+  --text-lg: 20px;
+  --text-xl: 20px;
+  --text-2xl: 24px;
+  --text-3xl: 28px;
+
+  /* 中文字体优先命中微软雅黑：ui-sans-serif/system-ui 在 Windows 上会落到更细的
+     UI 变量字体，实测比雅黑明显发虚，所以把雅黑放到系统栈首位 */
   --font-sans:
-    'Roboto', 'sans-serif', ui-sans-serif, system-ui, sans-serif,
-    'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
+    "Microsoft YaHei", "Microsoft YaHei UI", "PingFang SC",
+    "Hiragino Sans GB", "Noto Sans CJK SC", "Noto Sans SC",
+    "Segoe UI", system-ui, -apple-system, ui-sans-serif, sans-serif,
+    "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
 }
 
 @utility expand-animation {
@@ -582,4 +602,57 @@ html {
   .mobile-pagination {
     padding: 0 0.25rem;
   }
+}
+
+/* 全站字体渲染基线：交给平台原生抗锯齿（Windows ClearType / macOS 灰度），
+   禁止浏览器伪造粗体/斜体（缺字重时的合成加粗是"文字发虚"的常见原因） */
+html {
+	/* Windows 上 antialiased 会禁用 ClearType（子像素），文字只能用灰度渲染 → 发虚；
+	   auto 保留系统原生抗锯齿，是 Windows 下最清晰的设置 */
+	-webkit-font-smoothing: auto;
+	-moz-osx-font-smoothing: auto;
+	text-rendering: auto;
+}
+
+/* ===== Windows 文字清晰度：半透明文字会被 Chrome 强制灰度抗锯齿 =====
+   子像素（ClearType）只用于不透明文字；把常用的 text-50 / text-black/NN 换成
+   「与卡片背景预混后的等效实色」，观感一致但恢复平台原生抗锯齿。 */
+:root {
+	--text-solid-58: #6b6b6b;
+	--text-solid-75: #404040;
+	--text-solid-60: #666666;
+	--text-solid-90: #1a1a1a;
+	--text-solid-30: #b3b3b3;
+	--text-solid-25: #bfbfbf;
+}
+.dark {
+	--text-solid-58: #9a9a9a;
+	--text-solid-75: #c9c9c9;
+	--text-solid-60: #a8a8a8;
+	--text-solid-90: #e6e6e6;
+	--text-solid-30: #5a5a5a;
+	--text-solid-25: #4d4d4d;
+}
+.text-50,
+.text-black\/58 {
+	color: var(--text-solid-58);
+}
+.text-75,
+.text-black\/75 {
+	color: var(--text-solid-75);
+}
+.text-black\/60 {
+	color: var(--text-solid-60);
+}
+.text-90,
+.text-black\/90 {
+	color: var(--text-solid-90);
+}
+.text-30,
+.text-black\/30 {
+	color: var(--text-solid-30);
+}
+.text-25,
+.text-black\/25 {
+	color: var(--text-solid-25);
 }

@@ -65,7 +65,7 @@ function handleClick() {
 			{getSeasonTypeLabel(anime.season_type)}
 		</div>
 
-		<div class="absolute bottom-2 left-2 rounded-md bg-pink-500/80 px-2 py-0.5 text-[10px] font-medium text-white backdrop-blur-sm">
+		<div class="absolute bottom-2 left-2 rounded-md bg-pink-500/80 px-2 py-0.5 text-[12px] font-medium text-white backdrop-blur-sm">
 			Bilibili
 		</div>
 

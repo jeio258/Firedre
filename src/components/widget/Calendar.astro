@@ -180,7 +180,7 @@ window.__fireflyCalendarConfig = { monthNames, weekDays, yearText, currentLang, 
 
     // Render month labels (numbers 1-12)
     monthsEl.innerHTML = Array.from({length: 12}, (_, i) =>
-      `<span class="text-[10px] text-50 text-center">${i + 1}</span>`
+      `<span class="text-[12px] text-50 text-center">${i + 1}</span>`
     ).join('');
 
     const heatmapData = buildHeatmapCounts(allPostsData, displayYear);
@@ -364,7 +364,7 @@ window.__fireflyCalendarConfig = { monthNames, weekDays, yearText, currentLang, 
         >
           ${day || ''}
           ${hasPost ? '<span class="absolute bottom-0 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full bg-(--primary)"></span>' : ''}
-          ${hasPost && count > 1 ? `<span class="absolute top-0 right-0 text-[10px] text-(--primary-text) font-bold">${count}</span>` : ''}
+          ${hasPost && count > 1 ? `<span class="absolute top-0 right-0 text-[12px] text-(--primary-text) font-bold">${count}</span>` : ''}
         </div>
       `;
     }).join('');

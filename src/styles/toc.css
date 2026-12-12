@@ -82,7 +82,7 @@
 }
 
 .toc-label-secondary {
-	color: color-mix(in oklab, var(--content-meta) 88%, transparent);
+	color: color-mix(in oklab, var(--content-meta) 88%, var(--card-bg));
 }
 
 .toc-badge {

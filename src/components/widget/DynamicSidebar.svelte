@@ -116,7 +116,7 @@ function formatDate(timestamp: number): string {
 									</svg>
 								{/if}
 								{#if entry.pinned}
-									<span class="inline-flex items-center gap-0.5 text-[10px] px-1 py-0.5 rounded bg-(--primary)/10 text-(--primary-text) font-medium">
+									<span class="inline-flex items-center gap-0.5 text-[12px] px-1 py-0.5 rounded bg-(--primary)/10 text-(--primary-text) font-medium">
 										<svg class="size-3" fill="currentColor" viewBox="0 0 24 24"><path d="M16 12V4h1V2H7v2h1v8l-2 2v2h5.2v6h1.6v-6H18v-2z"/></svg>
 										{i18n(I18nKey.pinned)}
 									</span>

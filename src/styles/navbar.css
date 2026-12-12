@@ -26,7 +26,9 @@
     position: relative;
     z-index: 0;
 
-    will-change: transform;
+    /* 常驻 will-change: transform 会让导航整条留在合成层，文字改用灰度抗锯齿；
+       导航的真实变化由 transition 触发，无需提前提升层 */
+    will-change: auto;
     @apply navbar-surface-transition;
 }
 
@@ -251,4 +253,11 @@ body.wallpaper-transparent #navbar-wrapper #navbar[data-full-width="true"] > div
     .navbar-icon {
         display: none !important;
     }
+}
+
+/* 字号对齐后移动端导航文字变宽，禁止在链接内部换行（只影响换行，不改结构） */
+#navbar a,
+#navbar button,
+#navbar span {
+    white-space: nowrap;
 }
