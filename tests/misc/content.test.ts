@@ -140,6 +140,32 @@ describe("导入 Markdown", () => {
 			randomSlug,
 		});
 
+	it("缺 title/date 时自动补全：title 取正文 H1、date 用当天", async () => {
+		seedUser("u1");
+		const r = await run("u1", false, [
+			{ name: "FirPE 维护系统上手指南.md", text: "# FirPE 维护系统上手指南\n\n正文\n" },
+		]);
+		const slug = r.items[0].slug;
+		expect(r.items[0].status).toBe("imported");
+		const row = db
+			.prepare("SELECT title, date FROM posts WHERE slug = ?")
+			.get(slug) as { title: string; date: string };
+		expect(row.title).toBe("FirPE 维护系统上手指南");
+		expect(row.date).toBeTruthy();
+	});
+
+	it("只缺 date 时补当天，标题保持不变", async () => {
+		seedUser("u1");
+		const r = await run("u1", false, [
+			{ name: "only-date.md", text: "---\ntitle: 只有标题\n---\n\n正文\n" },
+		]);
+		const row = db
+			.prepare("SELECT title, date FROM posts WHERE slug = ?")
+			.get(r.items[0].slug) as { title: string; date: string };
+		expect(row.title).toBe("只有标题");
+		expect(row.date).toBeTruthy();
+	});
+
 	it("单篇导入：slug 取文件名、作者为导入者、落库可回读；draft 导入为草稿", async () => {
 		seedUser("u1");
 		const r = await run("u1", false, [

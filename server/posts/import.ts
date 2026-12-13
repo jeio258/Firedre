@@ -1,5 +1,9 @@
 import type { CloudflareEnv } from "../../types/env";
-import { isPublished, splitMarkdown } from "./frontmatter";
+import {
+	isPublished,
+	serializeFrontmatter,
+	splitMarkdown,
+} from "./frontmatter";
 import { upsertPost } from "./service";
 import { readZip } from "../utils/zip";
 
@@ -84,6 +88,36 @@ function slugFromFilename(name: string, fallback: () => string): string {
 	return normalized || fallback();
 }
 
+
+/** 从文件名取标题：去目录、去 .md、去首尾空白 */
+function titleFromFilename(name: string): string {
+	return baseName(name)
+		.trim()
+		.replace(/^[\d.\s_-]+/, "")
+		.replace(/[-_\s]+/g, " ")
+		.trim();
+}
+
+/** 导入补全：缺 title 时取正文首个 H1，再回落文件名；缺 date 时用当天。
+ *  走 splitMarkdown/serializeFrontmatter，与站内格式共用同一套读写。 */
+function fillMissingFrontmatter(source: string, fallbackTitle: string): string {
+	const { frontmatter, content } = splitMarkdown(source);
+	let changed = false;
+	if (!frontmatter.title) {
+		const h1 = content.match(/^#\s+(.+)$/m);
+		frontmatter.title = (h1 ? h1[1].trim() : fallbackTitle) || "未命名文章";
+		changed = true;
+	}
+	if (!frontmatter.date) {
+		const now = new Date(Date.now() + 8 * 3600_000)
+			.toISOString()
+			.replace("Z", "+08:00");
+		frontmatter.date = now;
+		changed = true;
+	}
+	return changed ? serializeFrontmatter(frontmatter, content) : source;
+}
+
 /**
  * 导入 Markdown：按本站格式解析 frontmatter 并写入。
  * 冲突规则：slug 已存在时，仅当该文章归属当前用户（author_id 相同，或为空且本人是站长）才覆盖，
@@ -108,11 +142,10 @@ export async function importMarkdownFiles(input: {
 	for (const file of files) {
 		const slug = slugFromFilename(file.name, randomSlug);
 		try {
-			const normalized = convertExternalFrontmatter(file.text);
-			const { frontmatter } = splitMarkdown(normalized);
-			if (!frontmatter.title) throw new Error("frontmatter 缺少 title");
-			if (!frontmatter.date)
-				throw new Error("frontmatter 缺少 published/date");
+			const normalized = fillMissingFrontmatter(
+				convertExternalFrontmatter(file.text),
+				titleFromFilename(file.name),
+			);
 
 			const existing = await env.DB.prepare(
 				"SELECT author_id FROM posts WHERE slug = ?",
