@@ -13,6 +13,8 @@ import { url } from "@shared/utils/url-utils";
 import type { ImageMetadata } from "astro";
 import { Icon } from "astro-icon/components";
 import UserEntry from "@/components/auth/UserEntry.svelte";
+import { getMe } from "@server/auth/account/session";
+import { cfEnv } from "@/lib/api";
 import DisplaySettings from "@/components/controls/DisplaySettingsIntegrated.svelte";
 import LightDarkSwitch from "@/components/controls/LightDarkSwitch.svelte";
 import Search from "@/components/controls/Search.svelte";
@@ -24,6 +26,29 @@ import { toClientSettings } from "@/utils/client-settings";
 import { isHomePage } from "@/utils/layout-utils";
 import { resolveNavMenuLinks } from "@/utils/nav-menu-utils";
 import DropdownMenu from "./DropdownMenu.astro";
+
+// 登录态在服务端直出：客户端水合前就有正确内容，点登录/切页不再出现空白占位
+type EntryUser = { id: string; name: string; avatar: string; role: string };
+let entryUser: EntryUser | null = null;
+let entryCanAccess = false;
+if (Astro.request.headers.get("cookie")) {
+	try {
+		const me = await getMe({
+			db: cfEnv.DB,
+			env: cfEnv,
+			request: Astro.request,
+		});
+		const body = me.body as {
+			authenticated?: boolean;
+			user?: EntryUser | null;
+			canAccess?: boolean;
+		};
+		entryUser = body.authenticated ? (body.user ?? null) : null;
+		entryCanAccess = Boolean(body.canAccess);
+	} catch {
+		// 读取失败按匿名渲染，客户端会再校验
+	}
+}
 
 const wallpaperConfig = getWallpaperConfig(Astro.locals);
 const navbarConfig = getNavbarConfig(Astro.locals);
@@ -230,7 +255,11 @@ const logoVariants = await Promise.all(
                         </button>
                 )}
                 <LightDarkSwitch client:idle></LightDarkSwitch>
-                <UserEntry client:idle />
+                <UserEntry
+                    client:idle
+                    initialMe={entryUser}
+                    initialCanAccess={entryCanAccess}
+                />
                 <button aria-label="Menu" aria-controls="nav-menu-panel" aria-expanded="false" name="Nav Menu" class="btn-plain scale-animation rounded-lg h-[44px] w-[44px] active:scale-90 lg:hidden!" id="nav-menu-switch">
                     <Icon name="material-symbols:menu-rounded" class="text-[1.25rem]"></Icon>
                 </button>

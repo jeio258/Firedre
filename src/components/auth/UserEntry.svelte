@@ -8,9 +8,15 @@ interface Me {
 	role: string;
 }
 
-let me = $state<Me | null>(null);
-let canAccess = $state(false);
-let ready = $state(false);
+let {
+	initialMe = null,
+	initialCanAccess = false,
+}: { initialMe?: Me | null; initialCanAccess?: boolean } = $props();
+
+let me = $state<Me | null>(initialMe);
+let canAccess = $state(initialCanAccess);
+// SSR 已给出登录态：首帧直接渲染正确内容，避免水合前的空白占位
+let ready = $state(true);
 let open = $state(false);
 let root: HTMLDivElement | undefined = $state();
 
