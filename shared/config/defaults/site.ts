@@ -10,7 +10,7 @@ export const siteDefaults = {
 		title: "临渊羡鱼",
 		subtitle: "",
 		description:
-			"Firedre 是基于 Astro Firefly 主题深度云原生化改造的个人博客，全站运行于 Cloudflare Pages / D1 / R2：文章、动态、相册、书签导航、追番数据与留言板一应俱全，后台可视化管理，无需服务器即可稳定运行。",
+			"Firedre 是运行在 Cloudflare 上的个人博客，使用 Astro 7 SSR、D1 与 R2，支持后台管理。",
 		siteUrl: "https://firedre.994613.xyz",
 		siteStartDate: "2025-01-01",
 		timezone: "Asia/Shanghai",
