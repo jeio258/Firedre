@@ -42,13 +42,15 @@ const TARGETS = [
 			"#main-grid",
 			"#banner-images-container",
 			".post-card-item",
-			"#footer",
+			".site-footer",
+			".navbar-logo",
+			".profile-avatar-image",
 		],
 	},
 	{
 		route: "/posts/firedre/",
 		name: "文章页",
-		selectors: ["#navbar", ".custom-md", "#post-cover", "#footer"],
+		selectors: ["#navbar", ".custom-md", "#post-cover", ".site-footer", ".navbar-logo"],
 	},
 	{ route: "/about/", name: "关于页", selectors: ["#navbar", ".custom-md"] },
 	{ route: "/friends/", name: "友链页", selectors: ["#navbar", "#main-grid"] },
@@ -58,7 +60,7 @@ const ADMIN_TARGETS = [
 	{
 		route: "/admin/",
 		name: "后台-首页",
-		selectors: [".admin-shell", "#admin-app", "aside", "a.nav-item"],
+		selectors: [".shell", ".ui-page", "aside", "a.nav-item"],
 	},
 	{
 		route: "/admin/posts/",
@@ -68,7 +70,7 @@ const ADMIN_TARGETS = [
 	{
 		route: "/admin/settings/",
 		name: "后台-设置",
-		selectors: [".ui-page", ".ui-field", "a.nav-item"],
+		selectors: [".ui-page", ".fld", "a.nav-item"],
 	},
 ];
 
@@ -242,7 +244,22 @@ export async function visualGate(base, baselineMode) {
 	} catch {}
 	await adm.browser.close();
 
+	const nullSels = [];
+	for (const [key, rects] of Object.entries(geoAll)) {
+		if (!rects || rects.error) {
+			nullSels.push(`${key}: ${rects?.error || "采集失败"}`);
+			continue;
+		}
+		for (const [sel, val] of Object.entries(rects))
+			if (!val) nullSels.push(`${key} ${sel}`);
+	}
+
 	if (baselineMode) {
+		if (nullSels.length) {
+			for (const s of nullSels.slice(0, 10)) console.log("  ✗ 选择器未命中 " + s);
+			check("视觉基线选择器全部命中", false, `${nullSels.length} 个选择器未命中`);
+			return summary();
+		}
 		writeFileSync(GEO_FILE, JSON.stringify(geoAll, null, 1));
 		if (pixelOk && Object.keys(pixAll).length)
 			writeFileSync(PIX_FILE, JSON.stringify(pixAll));
@@ -271,12 +288,12 @@ export async function visualGate(base, baselineMode) {
 		for (const sel of Object.keys(b)) {
 			const bs = b[sel],
 				ns = n[sel];
-			if (!bs || !ns) {
-				if (bs !== ns) diffs.push(`${key} ${sel}: 存在性变化`);
+			if (ns == null) {
+				diffs.push(`${key} ${sel}: 选择器未命中`);
 				continue;
 			}
-			if (bs === null || ns === null) {
-				if (bs !== ns) diffs.push(`${key} ${sel}: 存在性变化`);
+			if (bs == null) {
+				diffs.push(`${key} ${sel}: 基线选择器未命中`);
 				continue;
 			}
 			if (bs.offscreen || ns.offscreen) {

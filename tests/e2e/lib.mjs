@@ -1,12 +1,12 @@
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 
 export const QA_ADMIN_USER = process.env.QA_ADMIN_USER || "admin";
 export const QA_ADMIN_PASS = process.env.QA_ADMIN_PASS || "localqa2026";
-const DEFAULT_PORT = Number(process.env.QA_PORT || 8787);
+const DEFAULT_PORT = Number(process.env.QA_PORT || 8821);
 // startPreview 记住端口，stopPreview 据此按端口兜底清理
 let lastPreviewPort = null;
 
@@ -106,11 +106,75 @@ export function uniqueTag(prefix = "QA") {
 }
 
 function clearHtmlCache() {
-	const dir = ".wrangler/state/v3/cache";
-	if (existsSync(dir)) rmSync(dir, { recursive: true, force: true });
+	// EdgeOne 预览无 workerd 缓存；仅清理本地遗留目录（存在才删）
+	for (const dir of [".wrangler/state/v3/cache"]) {
+		if (existsSync(dir)) rmSync(dir, { recursive: true, force: true });
+	}
+}
+
+// 读取 .dev.vars（process.env 优先），供 astro dev 与 D1 HTTP API 使用
+function loadDevVars() {
+	const out = {};
+	if (existsSync(".dev.vars")) {
+		for (const rawLine of readFileSync(".dev.vars", "utf8").split(/\r?\n/)) {
+			const line = rawLine.trim();
+			if (!line || line.startsWith("#")) continue;
+			const eq = line.indexOf("=");
+			if (eq <= 0) continue;
+			const key = line.slice(0, eq).trim();
+			let val = line.slice(eq + 1).trim();
+			if (
+				(val.startsWith('"') && val.endsWith('"')) ||
+				(val.startsWith("'") && val.endsWith("'"))
+			) {
+				val = val.slice(1, -1);
+			}
+			out[key] = val;
+		}
+	}
+	for (const k of ["CF_ACCOUNT_ID", "D1_DATABASE_ID", "CF_API_TOKEN", "D1_API_URL"]) {
+		if (process.env[k]) out[k] = process.env[k];
+	}
+	return { ...out, ...process.env };
 }
 
 export function d1(sql) {
+	const env = loadDevVars();
+	const account = env.CF_ACCOUNT_ID;
+	const dbId = env.D1_DATABASE_ID;
+	const token = env.CF_API_TOKEN;
+	if (account && dbId && token) {
+		// 与 src/lib/eo-env.ts 相同的 Cloudflare D1 HTTP API；
+		// 子进程内异步 fetch，保持 d1() 同步返回 wrangler 兼容的 [{ results: [...] }] JSON
+		const script = `
+const res = await fetch(
+  process.env.D1_API_URL || ("https://api.cloudflare.com/client/v4/accounts/" + process.env.QA_CF_ACCOUNT + "/d1/database/" + process.env.QA_D1_DB + "/query"),
+  {
+    method: "POST",
+    headers: { Authorization: "Bearer " + process.env.QA_CF_TOKEN, "content-type": "application/json" },
+    body: JSON.stringify({ sql: process.env.QA_D1_SQL, params: [] }),
+  },
+);
+const data = await res.json();
+if (!res.ok || !data.success) {
+  console.error("D1 HTTP " + res.status + ": " + JSON.stringify(data.errors || data).slice(0, 300));
+  process.exit(1);
+}
+process.stdout.write(JSON.stringify(data.result || []));
+`;
+		return execFileSync(process.execPath, ["--input-type=module", "-e", script], {
+			encoding: "utf8",
+			stdio: ["ignore", "pipe", "pipe"],
+			env: {
+				...env,
+				QA_CF_ACCOUNT: account,
+				QA_D1_DB: dbId,
+				QA_CF_TOKEN: token,
+				QA_D1_SQL: sql,
+				D1_API_URL: process.env.D1_API_URL || "",
+			},
+		});
+	}
 	return execFileSync(
 		"npx",
 		["wrangler", "d1", "execute", "firedre-blog", "--local", "--command", sql],
@@ -163,10 +227,18 @@ export function readSettingGroup(key) {
 export function injectSettingGroup(key, jsonValue) {
 	const original = readSettingGroup(key);
 	const esc = (v) => v.replace(/'/g, "''");
+	const bumpVersion = () =>
+		d1(
+			`UPDATE site_settings SET value='${Date.now()}' WHERE key='__firedre_settings_version'`,
+		);
 	d1(`UPDATE site_settings SET value='${esc(jsonValue)}' WHERE key='${key}'`);
+	bumpVersion();
+	// 等进程内版本缓存 TTL（3s）过期，确保 SSR 立即读取新设置
+	Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 3100);
 	return () => {
 		if (original === null) return;
 		d1(`UPDATE site_settings SET value='${esc(original)}' WHERE key='${key}'`);
+		bumpVersion();
 	};
 }
 
@@ -194,20 +266,21 @@ async function portReady(base) {
 
 export async function startPreview(port = DEFAULT_PORT) {
 	lastPreviewPort = port;
-	if (!existsSync("dist")) {
-		throw new Error("未找到 dist/，请先执行 pnpm build");
-	}
 	clearHtmlCache();
 	const base = `http://localhost:${port}`;
 	const proc = spawn(
 		"npx",
-		["wrangler", "pages", "dev", "dist", "--port", String(port)],
-		{ detached: true, stdio: ["ignore", "pipe", "pipe"] },
+		["astro", "dev", "--port", String(port)],
+		{
+			detached: true,
+			stdio: ["ignore", "pipe", "pipe"],
+			env: loadDevVars(),
+		},
 	);
 	proc.stdout.on("data", () => {});
 	proc.stderr.on("data", () => {});
 
-	const deadline = Date.now() + 90000;
+	const deadline = Date.now() + 120000;
 	while (Date.now() < deadline) {
 		if (await portReady(base)) return { proc, base };
 		await delay(2000);
@@ -217,18 +290,16 @@ export async function startPreview(port = DEFAULT_PORT) {
 }
 
 export function stopPreview(proc) {
-	if (!proc || proc.killed) return;
-	try {
-		process.kill(-proc.pid, "SIGKILL");
-	} catch {
+	if (proc && !proc.killed) {
 		try {
-			proc.kill("SIGKILL");
-		} catch {}
+			process.kill(-proc.pid, "SIGKILL");
+		} catch {
+			try {
+				proc.kill("SIGKILL");
+			} catch {}
+		}
 	}
-	try {
-		execFileSync("pkill", ["-9", "-x", "workerd"], { stdio: "ignore" });
-	} catch {}
-	// 兜底：daemon 化的 wrangler 可能幸存并重启 workerd，按端口强制释放
+	// 兜底：子进程树可能幸存，按端口强制释放
 	const port = lastPreviewPort;
 	lastPreviewPort = null;
 	if (port) {

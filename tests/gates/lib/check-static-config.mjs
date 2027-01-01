@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 // 护栏：运行期代码不从静态 @/config 快照读取「后台可编辑字段」。
 // 背景：R1–R4 修复的就是「后台改了设置、前台仍用静态 defaults」这类真 bug。
-// 判据：src/** 中 `import { X } from "@/config"`（或相对 ../config）得到的静态 config 对象，
-//       其对 adminSettingsSchema 可编辑字段的一级成员访问 → 视为可疑，须走运行时 getter。
+// 判据：src/、server/、shared/、scripts/**/*.mjs 中 `import { X } from "@/config"`（或相对 ../config）
+//       得到的静态 config 对象，其对 adminSettingsSchema 可编辑字段的一级成员访问 → 视为可疑，
+//       须走运行时 getter（扫描时排除 .edgeone / dist / node_modules）。
 // 说明：字段名按全 schema 取并集，跨组同名（title/enable/mode/type/favicon…）可能有误报；
-//       基线即"已人工确认可接受"的白名单，新增命中须先确认（确为真 bug 则修复，否则 --update）。
-// 用法：node scripts/config-static-guard.mjs [--update]
+//       基线即"已人工确认可接受"的白名单，新增命中须先确认（确为真 bug 则修复，否则 --update）；
+//       基线文件缺失直接失败，须显式 --update 生成。
+// 用法：node tests/gates/lib/check-static-config.mjs [--update]
 import {
 	existsSync,
 	mkdtempSync,
@@ -21,7 +23,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { buildSync } from "esbuild";
 
 const ROOT = fileURLToPath(new URL("../../..", import.meta.url)).replace(/\/+$/, "");
-const SRC = join(ROOT, "src");
+const SCAN_ROOTS = ["src", "server", "shared", "scripts"].map((d) => join(ROOT, d));
 const BASELINE = join(ROOT, "tests", "gates", "config-static-baseline.txt");
 const UPDATE = process.argv.includes("--update");
 
@@ -62,7 +64,7 @@ function walk(d, re, acc = []) {
 	for (const e of readdirSync(d)) {
 		const p = join(d, e);
 		if (statSync(p).isDirectory()) {
-			if (e === "node_modules") continue;
+			if (e === "node_modules" || e === ".edgeone" || e === "dist") continue;
 			walk(p, re, acc);
 		} else if (re.test(e)) acc.push(p);
 	}
@@ -88,7 +90,9 @@ function staticIdents(text) {
 
 // 命中键：仓库相对路径 + "ident.field"（不含行号，避免编辑漂移）
 const hits = new Set();
-for (const abs of walk(SRC, /\.(ts|astro|svelte)$/)) {
+for (const abs of SCAN_ROOTS.flatMap((d) =>
+	existsSync(d) ? walk(d, /\.(ts|astro|svelte|mjs)$/) : [],
+)) {
 	const rel = abs.slice(ROOT.length + 1);
 	const text = readFileSync(abs, "utf8");
 	for (const ident of staticIdents(text)) {
@@ -100,12 +104,18 @@ for (const abs of walk(SRC, /\.(ts|astro|svelte)$/)) {
 }
 const now = [...hits].sort();
 
-if (UPDATE || !existsSync(BASELINE)) {
+if (UPDATE) {
 	writeFileSync(BASELINE, `${now.join("\n")}${now.length ? "\n" : ""}`);
 	console.log(
 		`[config-static-guard] 已写入基线（${now.length} 条）：tests/gates/config-static-baseline.txt`,
 	);
 	process.exit(0);
+}
+if (!existsSync(BASELINE)) {
+	console.log(
+		"FAIL  缺少基线文件 tests/gates/config-static-baseline.txt（确认无误后显式运行 --update 生成）",
+	);
+	process.exit(1);
 }
 
 const base = new Set(
