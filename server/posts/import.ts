@@ -1,12 +1,12 @@
 import type { CloudflareEnv } from "../../types/env";
+import { readZip } from "../utils/zip";
 import {
 	isPublished,
 	serializeFrontmatter,
 	splitMarkdown,
 } from "./frontmatter";
+import { resolvePostOwner } from "./ownership";
 import { upsertPost } from "./service";
-import { readZip } from "../utils/zip";
-
 
 /**
  * 导入时的格式转换：把常见外部写法转成本站通用键，
@@ -48,6 +48,24 @@ function convertExternalFrontmatter(source: string): string {
 }
 
 export const MAX_IMPORT_FILES = 20;
+/** zip 内允许扫描的最大总条目数（含非 md），防止中央目录耗尽 CPU */
+export const MAX_IMPORT_ZIP_ENTRIES = 200;
+/** 上传压缩包最大字节数（10MB） */
+export const MAX_IMPORT_ARCHIVE_BYTES = 10 * 1024 * 1024;
+/** 解压后全部条目最大字节数（20MB），防 zip bomb */
+export const MAX_IMPORT_UNCOMPRESSED_BYTES = 20 * 1024 * 1024;
+
+const READ_ZIP_LIMITS = {
+	maxEntries: MAX_IMPORT_ZIP_ENTRIES,
+	maxUncompressedBytes: MAX_IMPORT_UNCOMPRESSED_BYTES,
+};
+
+function isOverBodyLimit(request: Request): boolean {
+	const declared = Number(request.headers.get("content-length") || "0");
+	return (
+		Number.isFinite(declared) && declared > MAX_IMPORT_ARCHIVE_BYTES + 64 * 1024
+	);
+}
 
 export interface ImportOutcome {
 	file: string;
@@ -87,7 +105,6 @@ function slugFromFilename(name: string, fallback: () => string): string {
 		.replace(/-{2,}/g, "-");
 	return normalized || fallback();
 }
-
 
 /** 从文件名取标题：去目录、去 .md、去首尾空白 */
 function titleFromFilename(name: string): string {
@@ -154,10 +171,7 @@ export async function importMarkdownFiles(input: {
 				.first<{ author_id: string | null }>();
 
 			if (existing) {
-				const ownedByMe =
-					existing.author_id === userId ||
-					(existing.author_id === null && isAdmin);
-				if (!ownedByMe) {
+				if (!resolvePostOwner(existing.author_id, userId, isAdmin)) {
 					result.skipped++;
 					result.items.push({
 						file: file.name,
@@ -196,24 +210,47 @@ export async function importMarkdownFiles(input: {
 export async function collectImportFiles(
 	request: Request,
 ): Promise<{ files: ImportFile[]; error?: string }> {
+	if (isOverBodyLimit(request))
+		return { files: [], error: "导入文件超过大小上限（10MB）" };
+
 	const contentType = request.headers.get("content-type") || "";
 	const decoder = new TextDecoder();
+	let textBytes = 0;
 
-	if (contentType.includes("application/zip") || contentType.includes("application/octet-stream")) {
+	const toImportFile = (name: string, data: Uint8Array): ImportFile | null => {
+		textBytes += data.byteLength;
+		if (textBytes > MAX_IMPORT_UNCOMPRESSED_BYTES) return null;
+		return { name, text: decoder.decode(data) };
+	};
+
+	if (
+		contentType.includes("application/zip") ||
+		contentType.includes("application/octet-stream")
+	) {
 		const buffer = new Uint8Array(await request.arrayBuffer());
-		if (buffer.length < 22) return { files: [], error: "文件为空或不是有效的 zip" };
+		if (buffer.byteLength > MAX_IMPORT_ARCHIVE_BYTES)
+			return { files: [], error: "导入文件超过大小上限（10MB）" };
+		if (buffer.length < 22)
+			return { files: [], error: "文件为空或不是有效的 zip" };
 		let entries: Awaited<ReturnType<typeof readZip>>;
 		try {
-			entries = await readZip(buffer);
+			entries = await readZip(buffer, READ_ZIP_LIMITS);
 		} catch (error) {
 			return {
 				files: [],
 				error: error instanceof Error ? error.message : "zip 解析失败",
 			};
 		}
-		const files = entries
-			.filter((e) => /\.md$/i.test(e.name) && !e.name.startsWith("__MACOSX/"))
-			.map((e) => ({ name: e.name, text: decoder.decode(e.data) }));
+		const files: ImportFile[] = [];
+		for (const entry of entries) {
+			if (!/\.md$/i.test(entry.name) || entry.name.startsWith("__MACOSX/"))
+				continue;
+			const file = toImportFile(entry.name, entry.data);
+			if (!file) return { files: [], error: "导入正文总大小超过上限（20MB）" };
+			files.push(file);
+		}
+		if (files.length > MAX_IMPORT_FILES)
+			return { files: [], error: `单次最多导入 ${MAX_IMPORT_FILES} 篇` };
 		if (!files.length) return { files: [], error: "zip 内没有 .md 文件" };
 		return { files };
 	}
@@ -229,15 +266,23 @@ export async function collectImportFiles(
 		if (single && typeof single !== "string") uploads.push(single);
 
 		for (const upload of uploads) {
+			if (upload.size > MAX_IMPORT_ARCHIVE_BYTES)
+				return { files: [], error: "导入文件超过大小上限（10MB）" };
 			if (/\.md$/i.test(upload.name)) {
-				files.push({ name: upload.name, text: await upload.text() });
+				const file = toImportFile(
+					upload.name,
+					new Uint8Array(await upload.arrayBuffer()),
+				);
+				if (!file)
+					return { files: [], error: "导入正文总大小超过上限（20MB）" };
+				files.push(file);
 				continue;
 			}
 			if (/\.zip$/i.test(upload.name)) {
 				const buffer = new Uint8Array(await upload.arrayBuffer());
 				let entries: Awaited<ReturnType<typeof readZip>>;
 				try {
-					entries = await readZip(buffer);
+					entries = await readZip(buffer, READ_ZIP_LIMITS);
 				} catch (error) {
 					return {
 						files: [],
@@ -247,12 +292,18 @@ export async function collectImportFiles(
 				for (const entry of entries) {
 					if (!/\.md$/i.test(entry.name) || entry.name.startsWith("__MACOSX/"))
 						continue;
-					files.push({ name: entry.name, text: decoder.decode(entry.data) });
+					const file = toImportFile(entry.name, entry.data);
+					if (!file)
+						return { files: [], error: "导入正文总大小超过上限（20MB）" };
+					files.push(file);
 				}
 			}
 		}
 
-		if (!files.length) return { files: [], error: "没有可导入的 .md 或 .zip 文件" };
+		if (files.length > MAX_IMPORT_FILES)
+			return { files: [], error: `单次最多导入 ${MAX_IMPORT_FILES} 篇` };
+		if (!files.length)
+			return { files: [], error: "没有可导入的 .md 或 .zip 文件" };
 		return { files };
 	}
 

@@ -65,6 +65,8 @@ export interface PostListItem {
 	path: string;
 	/** 正文字数（渲染时统计，D1 posts.words） */
 	words?: number;
+	/** 预计阅读时长（分钟，D1 posts.minutes） */
+	minutes?: number;
 
 	published: number;
 	top?: number | boolean;

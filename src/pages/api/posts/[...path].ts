@@ -1,6 +1,7 @@
 import type { BackendActor } from "@server/auth/perms";
 import { resolveBackendActor } from "@server/auth/perms";
 import { decodePostSlug, isValidPostSlug } from "@server/posts/frontmatter";
+import { resolvePostOwner } from "@server/posts/ownership";
 import { redactPostSecrets } from "@server/posts/sanitize";
 import {
 	deletePost,
@@ -27,9 +28,9 @@ import { pathSegments } from "../../../lib/routePath";
 
 export const prerender = false;
 
-// 归属判定：非站长的 post:create 持有者只能操作自己的文章。
-// author_id 为 NULL（历史回填时无 admin 用户/旧版会话创建）视同站长所有。
-function isOwnerAuthor(actor: BackendActor) {
+// 后台作者视角资格判定：非站长的 post:create 持有者仅查看本人文章；
+// 具体文章归属（含 author_id 为 NULL 归站长）统一由 resolvePostOwner 判定。
+function isAuthorScopedActor(actor: BackendActor) {
 	return (
 		!actor.isAdmin && Boolean(actor.user) && actor.perms.includes("post:create")
 	);
@@ -42,7 +43,7 @@ export const GET: APIRoute = async ({ params, request }) => {
 	try {
 		const actor = await resolveBackendActor(request, cfEnv);
 		const isAdmin = Boolean(actor?.isAdmin);
-		const isAuthor = actor ? isOwnerAuthor(actor) : false;
+		const isAuthor = actor ? isAuthorScopedActor(actor) : false;
 		const authorId = isAuthor ? actor!.user!.id : undefined;
 
 		if (segments[0] === "taxonomy" && segments.length >= 2) {
@@ -95,7 +96,10 @@ export const GET: APIRoute = async ({ params, request }) => {
 		let ownDraft = isAdmin;
 		if (isAuthor) {
 			const owner = await getPostOwner(cfEnv, slug);
-			ownDraft = owner?.author_id === authorId;
+			ownDraft = Boolean(
+				owner &&
+					resolvePostOwner(owner.author_id, actor?.user?.id, actor?.isAdmin),
+			);
 		}
 
 		const post = await getPostBySlug(cfEnv, slug, {
@@ -124,7 +128,10 @@ export const PUT: APIRoute = async ({ params, request }) => {
 
 	// 归属校验先于限流：越权请求不消耗写配额
 	const owner = await getPostOwner(cfEnv, slug);
-	if (owner && !actor.isAdmin && owner.author_id !== actor.user?.id)
+	if (
+		owner &&
+		!resolvePostOwner(owner.author_id, actor.user?.id, actor.isAdmin)
+	)
 		return json({ message: "只能操作自己发布的文章" }, 403, "private");
 	if (!owner && !actor.ability.can("create", "Post")) return unauthorized();
 
@@ -164,7 +171,10 @@ export const DELETE: APIRoute = async ({ params, request }) => {
 	if (!actor || !actor.ability.can("delete", "Post")) return unauthorized();
 
 	const owner = await getPostOwner(cfEnv, slug);
-	if (owner && !actor.isAdmin && owner.author_id !== actor.user?.id)
+	if (
+		owner &&
+		!resolvePostOwner(owner.author_id, actor.user?.id, actor.isAdmin)
+	)
 		return json({ message: "只能操作自己发布的文章" }, 403, "private");
 
 	return withRateLimit(

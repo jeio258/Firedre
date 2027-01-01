@@ -1,4 +1,5 @@
 import { getAbout, upsertAbout } from "@server/about/service";
+import { withRateLimit } from "@server/utils/rateLimiter";
 import type { APIRoute } from "astro";
 import {
 	badRequest,
@@ -22,11 +23,23 @@ export const GET: APIRoute = async () => {
 	}
 };
 
-export const PUT: APIRoute = withAdmin(async ({ request }) => {
-	const body = await request.text();
-	if (!body.trim()) return badRequest("内容不能为空");
-	const result = await upsertAbout(cfEnv, body);
-	return json({ ok: true, ...result }, 200, "private");
-});
+export const PUT: APIRoute = withAdmin(({ request }) =>
+	withRateLimit(
+		cfEnv,
+		request,
+		{
+			windowMs: 60_000,
+			maxRequests: 30,
+			scope: "about-write",
+			failOpen: false,
+		},
+		async () => {
+			const body = await request.text();
+			if (!body.trim()) return badRequest("内容不能为空");
+			const result = await upsertAbout(cfEnv, body);
+			return json({ ok: true, ...result }, 200, "private");
+		},
+	),
+);
 
 export const ALL: APIRoute = async () => methodNotAllowed(["GET", "PUT"]);

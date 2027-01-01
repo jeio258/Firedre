@@ -7,6 +7,7 @@ import {
 	listFriends,
 	updateFriend,
 } from "@server/friends/service";
+import { withRateLimit } from "@server/utils/rateLimiter";
 import type { APIRoute } from "astro";
 import {
 	badRequest,
@@ -57,13 +58,22 @@ export const GET: APIRoute = async ({ params, request }) => {
 	}
 };
 
-export const POST: APIRoute = withAdmin(async ({ request }) => {
-	const body = await request.json().catch(() => null);
-	if (!body || typeof body !== "object") return badRequest("请求体无效");
-	const friend = await createFriend(cfEnv, body as never);
-	if (!friend) return serverError("创建友链失败");
-	return json({ ok: true, item: toView(friend) }, 200, "private");
-});
+const FRIEND_RATE_LIMIT = {
+	windowMs: 60_000,
+	maxRequests: 30,
+	scope: "friends-write",
+	failOpen: false,
+};
+
+export const POST: APIRoute = withAdmin(({ request }) =>
+	withRateLimit(cfEnv, request, FRIEND_RATE_LIMIT, async () => {
+		const body = await request.json().catch(() => null);
+		if (!body || typeof body !== "object") return badRequest("请求体无效");
+		const friend = await createFriend(cfEnv, body as never);
+		if (!friend) return serverError("创建友链失败");
+		return json({ ok: true, item: toView(friend) }, 200, "private");
+	}),
+);
 
 export const PUT: APIRoute = async ({ params, request }) => {
 	const segments = pathSegments(params);
@@ -74,12 +84,14 @@ export const PUT: APIRoute = async ({ params, request }) => {
 		const id = Number(segments[0]);
 		if (!Number.isInteger(id) || id <= 0) return badRequest("无效的友链ID");
 
-		const body = await request.json().catch(() => null);
-		if (!body || typeof body !== "object") return badRequest("请求体无效");
+		return await withRateLimit(cfEnv, request, FRIEND_RATE_LIMIT, async () => {
+			const body = await request.json().catch(() => null);
+			if (!body || typeof body !== "object") return badRequest("请求体无效");
 
-		const friend = await updateFriend(cfEnv, id, body as never);
-		if (!friend) return notFound("友链不存在");
-		return json({ ok: true, item: toView(friend) }, 200, "private");
+			const friend = await updateFriend(cfEnv, id, body as never);
+			if (!friend) return notFound("友链不存在");
+			return json({ ok: true, item: toView(friend) }, 200, "private");
+		});
 	} catch (error) {
 		return fromServiceError(error);
 	}
@@ -94,9 +106,11 @@ export const DELETE: APIRoute = async ({ params, request }) => {
 		const id = Number(segments[0]);
 		if (!Number.isInteger(id) || id <= 0) return badRequest("无效的友链ID");
 
-		const ok = await deleteFriend(cfEnv, id);
-		if (!ok) return notFound("友链不存在");
-		return json({ ok: true }, 200, "private");
+		return await withRateLimit(cfEnv, request, FRIEND_RATE_LIMIT, async () => {
+			const ok = await deleteFriend(cfEnv, id);
+			if (!ok) return notFound("友链不存在");
+			return json({ ok: true }, 200, "private");
+		});
 	} catch (error) {
 		return fromServiceError(error);
 	}

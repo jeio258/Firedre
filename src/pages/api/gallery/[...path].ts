@@ -150,7 +150,7 @@ export const POST: APIRoute = async ({ params, request }) => {
 						return json({ message: "文件过大，最大支持 25MB" }, 413);
 					const type = detectGalleryUploadType(file.name);
 					if (!type)
-						return json({ message: "不支持的文件格式，仅支持图片或视频" }, 415);
+						return json({ message: "不支持的文件格式，仅支持图片或视频" }, 400);
 
 					const { setAlbumPhotos } = await import("@server/gallery/service");
 
@@ -236,7 +236,7 @@ export const POST: APIRoute = async ({ params, request }) => {
 	return notFound();
 };
 
-export const PUT: APIRoute = async ({ params, request }) => {
+const handleGalleryPut: APIRoute = async ({ params, request }) => {
 	const segments = pathSegments(params);
 	const isAdmin = await verifyAdminRequest(request, cfEnv);
 	if (!isAdmin) return unauthorized();
@@ -323,7 +323,7 @@ export const PUT: APIRoute = async ({ params, request }) => {
 	}
 };
 
-export const DELETE: APIRoute = async ({ params, request }) => {
+const handleGalleryDelete: APIRoute = async ({ params, request }) => {
 	const segments = pathSegments(params);
 	const slug = segments[0];
 	if (!slug || !isValidGallerySlug(slug))
@@ -352,6 +352,23 @@ export const DELETE: APIRoute = async ({ params, request }) => {
 		return fromServiceError(error);
 	}
 };
+
+const GALLERY_WRITE_RATE_LIMIT = {
+	windowMs: 60_000,
+	maxRequests: 30,
+	scope: "gallery-write",
+	failOpen: false,
+};
+
+export const PUT: APIRoute = async (context) =>
+	withRateLimit(cfEnv, context.request, GALLERY_WRITE_RATE_LIMIT, async () =>
+		handleGalleryPut(context),
+	);
+
+export const DELETE: APIRoute = async (context) =>
+	withRateLimit(cfEnv, context.request, GALLERY_WRITE_RATE_LIMIT, async () =>
+		handleGalleryDelete(context),
+	);
 
 export const ALL: APIRoute = async () =>
 	methodNotAllowed(["DELETE", "GET", "POST", "PUT"]);

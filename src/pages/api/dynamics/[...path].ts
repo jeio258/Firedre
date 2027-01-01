@@ -4,6 +4,7 @@ import {
 	listDynamics,
 	upsertDynamic,
 } from "@server/dynamic/service";
+import { withRateLimit } from "@server/utils/rateLimiter";
 import type { APIRoute } from "astro";
 import {
 	badRequest,
@@ -35,26 +36,38 @@ export const GET: APIRoute = async ({ params, request }) => {
 	}
 };
 
-export const POST: APIRoute = withAdmin(async ({ request }) => {
-	const body = (await request.json().catch(() => null)) as {
-		id?: string;
-		content?: string;
-		published?: number;
-		pinned?: boolean;
-		location?: string;
-	} | null;
-	if (!body || !String(body.content || "").trim())
-		return badRequest("动态内容不能为空");
+export const POST: APIRoute = withAdmin(async ({ request }) =>
+	withRateLimit(
+		cfEnv,
+		request,
+		{
+			windowMs: 60_000,
+			maxRequests: 30,
+			scope: "dynamics-write",
+			failOpen: false,
+		},
+		async () => {
+			const body = (await request.json().catch(() => null)) as {
+				id?: string;
+				content?: string;
+				published?: number;
+				pinned?: boolean;
+				location?: string;
+			} | null;
+			if (!body || !String(body.content || "").trim())
+				return badRequest("动态内容不能为空");
 
-	const id = String(body.id || "").trim() || `dyn-${Date.now()}`;
-	const result = await upsertDynamic(cfEnv, id, {
-		content: String(body.content),
-		published: body.published ? Number(body.published) : Date.now(),
-		pinned: body.pinned === true,
-		location: String(body.location || ""),
-	});
-	return json({ ok: true, ...result });
-});
+			const id = String(body.id || "").trim() || `dyn-${Date.now()}`;
+			const result = await upsertDynamic(cfEnv, id, {
+				content: String(body.content),
+				published: body.published ? Number(body.published) : Date.now(),
+				pinned: body.pinned === true,
+				location: String(body.location || ""),
+			});
+			return json({ ok: true, ...result });
+		},
+	),
+);
 
 export const DELETE: APIRoute = async ({ params, request }) => {
 	const segments = pathSegments(params);

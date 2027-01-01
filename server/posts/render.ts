@@ -1,9 +1,10 @@
-import { getSiteConfig } from "@shared/config/runtime";
+import { getPlantumlConfig, getSiteConfig } from "@shared/config/runtime";
 import { settingsDefaults } from "@shared/config/settings-defaults";
 import type { WikiLinkResolver } from "@shared/plugins/remark-wiki-link-runtime";
 // biome-ignore lint/suspicious/noShadowRestrictedNames: 沿用 mdast-util-toString 原名
 import { toString } from "mdast-util-to-string";
 import { visit } from "unist-util-visit";
+import type { PlantUMLConfig } from "@/types/plantumlConfig";
 import type { MarkdownHeading } from "../../types/posts";
 import { mergeSettings } from "../settings/merge";
 import { SETTING_GROUPS } from "../settings/service";
@@ -22,8 +23,9 @@ interface CachedSettingsEntry {
 	at: number;
 }
 
-interface RenderRuntimeConfig {
+export interface RenderRuntimeConfig {
 	siteConfig: SiteConfig;
+	plantumlConfig: PlantUMLConfig;
 	/** 影响 Markdown 产物的设置指纹：变化即需重建 processor / 失效 Markdown 缓存 */
 	revision: string;
 }
@@ -32,8 +34,8 @@ const settingsCacheStore = globalThis as unknown as Record<
 	string,
 	Record<string, CachedSettingsEntry> | undefined
 >;
-
-let resolvedRuntime: { key: string; config: RenderRuntimeConfig } | null = null;
+// 按不可变配置键缓存快照（最多 8 份），不同键互不覆盖，避免单槽跨请求覆写
+const resolvedRuntimes = new Map<string, RenderRuntimeConfig>();
 
 /** 与 middleware 同源：设置版本命中且未过期才复用，否则回落运行时默认值 */
 function freshSettingsEntry(): CachedSettingsEntry | undefined {
@@ -43,24 +45,33 @@ function freshSettingsEntry(): CachedSettingsEntry | undefined {
 }
 
 /** 只取真正进入 Markdown 产物的字段，避免无关设置变化导致 processor 重建 */
-function renderRevision(siteConfig: SiteConfig): string {
+function renderRevision(
+	siteConfig: SiteConfig,
+	plantumlConfig: PlantUMLConfig,
+): string {
 	return JSON.stringify([
 		siteConfig.site_url,
 		siteConfig.post.rehypeCallouts?.theme ?? "",
 		siteConfig.imageOptimization?.noReferrerDomains ?? [],
+		plantumlConfig.enable,
+		plantumlConfig.server,
+		plantumlConfig.lightTheme,
+		plantumlConfig.darkTheme,
 	]);
 }
 
 /**
- * 渲染链的请求运行时设置：读 middleware 已写入的 isolate 设置缓存（零 D1 查询），
- * 缓存缺失/过期时以 settingsDefaults 兜底。
- * 与请求无关的模块级快照会让后台修改（callout 主题 / no-referrer 域名 / site_url）永不生效。
+ * 渲染链的运行时配置：优先使用随请求传入的 plantumlConfig，其余读 middleware 已写入的
+ * isolate 设置缓存（零 D1 查询），缓存缺失/过期时以 settingsDefaults 兜底。
+ * 每次返回独立配置快照，不读写跨请求覆盖的模块级可变单槽。
  */
-export function getRenderRuntimeConfig(): RenderRuntimeConfig {
+export function getRenderRuntimeConfig(override?: {
+	plantumlConfig?: PlantUMLConfig;
+}): RenderRuntimeConfig {
 	const entry = freshSettingsEntry();
-	const key = entry ? `${entry.version}@${entry.at}` : "defaults";
-	if (resolvedRuntime?.key === key) return resolvedRuntime.config;
-
+	const cacheKey = `${entry ? `${entry.version}@${entry.at}` : "defaults"}|${JSON.stringify(override?.plantumlConfig ?? null)}`;
+	const cached = resolvedRuntimes.get(cacheKey);
+	if (cached) return cached;
 	const settings = entry
 		? mergeSettings(
 				settingsDefaults as unknown as Record<string, Record<string, unknown>>,
@@ -69,11 +80,19 @@ export function getRenderRuntimeConfig(): RenderRuntimeConfig {
 			)
 		: (settingsDefaults as unknown as Record<string, unknown>);
 	const siteConfig = getSiteConfig({ settings });
+	const plantumlConfig =
+		override?.plantumlConfig ?? getPlantumlConfig({ settings });
 	const config: RenderRuntimeConfig = {
 		siteConfig,
-		revision: renderRevision(siteConfig),
+		plantumlConfig,
+		revision: renderRevision(siteConfig, plantumlConfig),
 	};
-	resolvedRuntime = { key, config };
+	resolvedRuntimes.set(cacheKey, config);
+	while (resolvedRuntimes.size > 8) {
+		const oldest = resolvedRuntimes.keys().next().value;
+		if (oldest === undefined) break;
+		resolvedRuntimes.delete(oldest);
+	}
 	return config;
 }
 
@@ -98,6 +117,9 @@ export interface RenderMarkdownOptions {
 
 	/** 按内容特征裁剪重型插件；缺省全部启用，保持既有语义 */
 	features?: MarkdownFeatureFlags;
+
+	/** 请求级 PlantUML 配置（来自 middleware locals）；不传则从已缓存设置快照推导 */
+	plantumlConfig?: PlantUMLConfig;
 }
 
 export interface MarkdownFeatureFlags {
@@ -189,6 +211,50 @@ function rehypeCollectHeadings() {
 	};
 }
 
+interface PlantUmlCodeNode {
+	type: string;
+	lang?: string;
+	value?: string;
+	data?: unknown;
+}
+
+/** 与 remark-plantuml 同语义，但配置在 processor 构建时闭包固定，绝不读取全局可变配置 */
+type PlantumlEncoder = typeof import("@shared/plugins/plantuml-encoder.js");
+
+function remarkPlantumlWithConfig(
+	config: PlantUMLConfig,
+	{ buildUrl, encodePlantUML, injectTheme }: PlantumlEncoder,
+) {
+	return () => (tree: unknown) => {
+		if (config.enable === false) return;
+		visit(tree as never, "code", (node) => {
+			const n = node as unknown as PlantUmlCodeNode;
+			const lang = typeof n.lang === "string" ? n.lang.toLowerCase() : "";
+			if (lang !== "plantuml" || !n.value?.trim()) return;
+			const code = n.value;
+			const lightSource = injectTheme(code, config.lightTheme);
+			const darkSource = injectTheme(code, config.darkTheme);
+			const lightUrl = buildUrl(config.server, encodePlantUML(lightSource));
+			const darkUrl =
+				darkSource === lightSource
+					? lightUrl
+					: buildUrl(config.server, encodePlantUML(darkSource));
+			n.type = "plantuml";
+			n.data = {
+				hName: "div",
+				hProperties: {
+					className: ["plantuml-container"],
+					"data-plantuml-light": lightUrl,
+					"data-plantuml-dark": darkUrl,
+					"data-plantuml-alt": code.slice(0, 200),
+				},
+				hChildren: [{ type: "text", value: code }],
+			};
+			n.value = undefined;
+		});
+	};
+}
+
 interface UnifiedProcessor {
 	use(...args: unknown[]): UnifiedProcessor;
 	process(input: { value: string; data: Record<string, unknown> }): Promise<{
@@ -200,8 +266,9 @@ interface UnifiedProcessor {
 async function buildProcessor(
 	resolveWikiLink: WikiLinkResolver | null,
 	features: Required<MarkdownFeatureFlags>,
-	siteConfig: SiteConfig,
+	runtime: RenderRuntimeConfig,
 ) {
+	const { siteConfig, plantumlConfig } = runtime;
 	const [
 		{ unified },
 		{ default: remarkParse },
@@ -212,6 +279,8 @@ async function buildProcessor(
 		{ default: rehypeStringify },
 		{ sharedRemarkPlugins, sharedRehypePlugins },
 		{ remarkWikiLinkRuntime },
+		{ remarkPlantuml: sharedRemarkPlantuml },
+		plantumlEncoder,
 	] = await Promise.all([
 		import("unified"),
 		import("remark-parse"),
@@ -222,30 +291,38 @@ async function buildProcessor(
 		import("rehype-stringify"),
 		import("@shared/plugins/markdown-preset.mjs"),
 		import("@shared/plugins/remark-wiki-link-runtime"),
+		import("@shared/plugins/remark-plantuml.js"),
+		import("@shared/plugins/plantuml-encoder.js"),
 	]);
 	// mhchem 扩展（副作用：向 katex 注册 mhchem 宏）
 	await import("katex/dist/contrib/mhchem.mjs");
+
+	const remarkPreset = sharedRemarkPlugins({
+		readingTime: remarkReadingTimeLocal,
+		wikiLink: [
+			remarkWikiLinkRuntime,
+			{
+				resolve: (contentPath: string) =>
+					resolveWikiLink
+						? resolveWikiLink(contentPath)
+						: Promise.resolve(null),
+			},
+		],
+		excerpt: remarkExcerptLocal,
+		math: features.math,
+	});
+	// 将读取全局配置的共享 remarkPlantuml 替换为当前配置闭包版本
+	remarkPreset.plugins = remarkPreset.plugins.map((plugin: unknown) =>
+		plugin === sharedRemarkPlantuml
+			? remarkPlantumlWithConfig(plantumlConfig, plantumlEncoder)
+			: plugin,
+	);
 
 	return (unified() as unknown as UnifiedProcessor)
 		.use(remarkParse)
 		.use(remarkGfm)
 		.use(remarkSmartypants)
-		.use(
-			sharedRemarkPlugins({
-				readingTime: remarkReadingTimeLocal,
-				wikiLink: [
-					remarkWikiLinkRuntime,
-					{
-						resolve: (contentPath: string) =>
-							resolveWikiLink
-								? resolveWikiLink(contentPath)
-								: Promise.resolve(null),
-					},
-				],
-				excerpt: remarkExcerptLocal,
-				math: features.math,
-			}),
-		)
+		.use(remarkPreset)
 		.use(remarkRehype, { allowDangerousHtml: true })
 		.use(rehypeRaw)
 		.use(rehypeSanitizeDangerous)
@@ -306,7 +383,12 @@ function getProcessor(
 	if (!resolveWikiLink) {
 		let cached = featureProcessors.get(key);
 		if (!cached) {
-			cached = buildProcessor(null, features, config.siteConfig);
+			const pending = buildProcessor(null, features, config);
+			cached = pending.catch((error) => {
+				if (featureProcessors.get(key) === cached)
+					featureProcessors.delete(key);
+				throw error;
+			});
 			rememberProcessor(featureProcessors, key, cached);
 		}
 		return cached;
@@ -318,7 +400,12 @@ function getProcessor(
 	}
 	let cached = buckets.get(key);
 	if (!cached) {
-		cached = buildProcessor(resolveWikiLink, features, config.siteConfig);
+		const pending = buildProcessor(resolveWikiLink, features, config);
+		const targetBuckets = buckets;
+		cached = pending.catch((error) => {
+			if (targetBuckets.get(key) === cached) targetBuckets.delete(key);
+			throw error;
+		});
 		rememberProcessor(buckets, key, cached);
 	}
 	return cached;
@@ -339,7 +426,11 @@ export async function renderMarkdown(
 	const processor = await getProcessor(
 		options.resolveWikiLink ?? null,
 		features,
-		getRenderRuntimeConfig(),
+		getRenderRuntimeConfig(
+			options.plantumlConfig
+				? { plantumlConfig: options.plantumlConfig }
+				: undefined,
+		),
 	);
 	const data: Record<string, unknown> = {
 		frontmatter: options.frontmatter ?? {},

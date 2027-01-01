@@ -28,6 +28,9 @@ import {
 	splitMarkdown,
 } from "./frontmatter";
 import { type RenderedMarkdown, renderMarkdown, stripMarkdown } from "./render";
+
+export { resolvePostOwner } from "./ownership";
+
 import {
 	buildTaxonomyStatements,
 	categoryFilterSql,
@@ -59,6 +62,7 @@ function recordToListItem(row: PostRecord): PostListItem {
 		cover: row.cover || undefined,
 		path: encodePostPath(row.slug),
 		words: row.words ?? 0,
+		minutes: row.minutes ?? 0,
 		published: row.published ?? 0,
 		pin_order: row.pin_order ?? 0,
 		pinned: (row.pin_order ?? 0) > 0,
@@ -599,6 +603,10 @@ export async function deletePost(env: CloudflareEnv, slug: string) {
 	await runDbBatch(env.DB, [
 		env.DB.prepare("DELETE FROM posts WHERE slug = ?").bind(decoded),
 		env.DB.prepare("DELETE FROM posts_fts WHERE slug = ?").bind(decoded),
+		env.DB.prepare("DELETE FROM post_likes WHERE post_slug = ?").bind(decoded),
+		env.DB.prepare("DELETE FROM post_taxonomy WHERE post_slug = ?").bind(
+			decoded,
+		),
 	]);
 	await env.BUCKET.delete(row.r2_key).catch((e) => {
 		// 仅遗留孤儿 R2 对象（D1 已删），不影响删除结果；记录以便后续清理
