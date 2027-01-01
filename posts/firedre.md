@@ -1,12 +1,13 @@
 ---
-title: Firedre：运行在 Cloudflare 上的动态博客系统
+title: Firedre：部署在 EdgeOne Makers 上的动态博客系统
 date: 2026-08-31T00:00:00+08:00
 cover: https://tc.alcy.cc/tc/20260429/0c0f723777b9c6cf7fd2baa16fa5f111.webp
-summary: Firedre 是运行在 Cloudflare 上的动态博客系统，使用 Astro 7 SSR、D1、R2 与后台管理，内容在后台保存后立即生效，无需重新构建。
+summary: Firedre 是部署在 EdgeOne Makers 上的动态博客系统，使用 Astro 7 SSR，数据存于 Cloudflare D1、文件存于 R2，支持后台管理，内容保存后立即生效。
 categories:
   - 技术
 tags:
   - Astro
+  - EdgeOne
   - Cloudflare
   - 博客
   - 部署
@@ -15,7 +16,7 @@ slug: firedre
 
 ## 项目概述
 
-Firedre 是一个运行在 Cloudflare 上的动态博客系统。内容与配置存储在 Cloudflare D1 / R2，通过 `/admin/` 后台管理文章、友链、动态、公告、关于页、相册与站点设置，保存后前台立即生效，不需要重新构建和部署。
+Firedre 是一个部署在 EdgeOne Makers 上的动态博客系统。内容与配置存储在 Cloudflare D1 / R2，服务端通过 HTTP / S3 适配层读写；通过 `/admin/` 后台管理文章、友链、动态、公告、关于页、相册与站点设置，保存后前台立即生效，不需要重新构建和部署。
 
 - 在线预览：https://firedre.994613.xyz/
 - 开源地址：https://github.com/jeio258/Firedre
@@ -24,14 +25,15 @@ Firedre 是一个运行在 Cloudflare 上的动态博客系统。内容与配置
 ## 技术架构
 
 ```
-浏览器 ── Cloudflare Pages（Workers SSR，Astro 7 + Svelte 5）
+浏览器 ── EdgeOne Makers（@edgeone/astro SSR，Astro 7 + Svelte 5）
               │
-              ├── D1  数据库  ：文章 / 站点设置 / 公告 / 动态 / 友链 / 链接 / 用户
-              ├── R2  存储    ：文章 Markdown、图片上传、相册、关于页
-              └── Secret     ：SESSION_SECRET（会话签名密钥）
+              ├── D1（HTTP API）：文章 / 站点设置 / 公告 / 动态 / 友链 / 链接 / 用户
+              ├── R2（S3 API）  ：文章 Markdown、图片上传、相册、关于页
+              └── 环境变量      ：CF_ACCOUNT_ID / D1_DATABASE_ID / CF_API_TOKEN / S3_* / SESSION_SECRET
 ```
 
-- 渲染：Astro 7 SSR 运行在 Cloudflare Workers，内容存 D1，文件存 R2
+- 渲染：Astro 7 SSR 运行在 EdgeOne Makers，通过 `src/lib/eo-env.ts` 适配 `env.DB`（D1 HTTP API）与 `env.BUCKET`（R2 S3 接口）
+- 缓存：`caches.default` 映射为进程内缓存，配置版本号参与 HTML 缓存 key
 - 会话：HMAC 签名 Cookie（HttpOnly / SameSite=Lax），管理员 4 小时、普通用户 30 天；登录失败按 IP 限流
 - 类型：前台 Astro / Svelte 与服务端业务层均为 TypeScript
 - 后台：Svelte 5 单页应用，面板切换不刷新页面
@@ -68,57 +70,49 @@ Firedre 是一个运行在 Cloudflare 上的动态博客系统。内容与配置
 
 ### 本地开发
 
+在根目录创建 `.dev.vars`，填入以下变量（其余会话与邮件配置参考 `.dev.vars.example`）：
+
+| 变量 | 用途 |
+| --- | --- |
+| `CF_ACCOUNT_ID` / `D1_DATABASE_ID` / `CF_API_TOKEN` | 访问 Cloudflare D1 HTTP API |
+| `S3_ENDPOINT` / `S3_ACCESS_KEY_ID` / `S3_ACCESS_KEY_SECRET` | 通过 S3 兼容接口访问 R2 |
+| `S3_BUCKET` | R2 桶名（可选，默认 `firedre-blog`） |
+| `SESSION_SECRET` | 会话签名密钥（≥32 字符强随机） |
+
 ```bash
 pnpm install
 pnpm dev            # http://localhost:4321
 ```
 
-本地首次启动会自动创建 D1 数据库并按序应用迁移，R2 模拟为本地文件目录。数据库没有任何用户时，打开 `/register/` 会进入初始化模式，创建的第一个账号为管理员。
+本地直接连接远程 D1 与 R2，不使用本地 SQLite 模拟。空库首次访问会自动应用基线迁移并播种默认文章与关于页；数据库没有任何用户时，打开 `/register/` 会进入初始化模式，创建的第一个账号为管理员。
 
-### 部署到 Cloudflare Pages
+### 部署到 EdgeOne Makers
 
-先在 Cloudflare 创建资源：
+当前 EdgeOne 部署分支为 `deploy/edgeone`（`master` 为原 Cloudflare Pages 分支）。先在 Cloudflare 创建资源：
 
-| 资源 | 用途 | 绑定名 |
-| --- | --- | --- |
-| D1 `firedre-blog` | 数据库 | `DB` |
-| R2 `firedre-blog` | 文件存储 | `BUCKET` |
+| 资源 | 用途 |
+| --- | --- |
+| D1 `firedre-blog` | 数据库（HTTP API 访问） |
+| R2 `firedre-blog` | 文件存储（S3 兼容接口访问） |
 
 ```bash
-npx wrangler d1 create firedre-blog     # database_id 填入 wrangler.toml
+npx wrangler d1 create firedre-blog
 npx wrangler r2 bucket create firedre-blog
+pnpm d1:migrate     # 可选：远程迁移；空库首次访问也会自动建表
 ```
 
-在 Pages 项目里设置 `SESSION_SECRET`（强随机，≥32 字符），并按需设置邮件相关变量：
-
-```bash
-npx wrangler pages secret put SESSION_SECRET --project-name firedre
-```
-
-然后对远程数据库应用迁移：
-
-```bash
-pnpm d1:migrate
-```
-
-Git 集成部署时，在项目的 Build configurations 里设置：
+在 EdgeOne Makers 控制台通过 Git 集成导入仓库并配置：
 
 | 项 | 值 |
 | --- | --- |
+| 分支 | `deploy/edgeone` |
 | Build command | `pnpm install && pnpm build` |
-| Build output directory | `dist` |
+| Build output directory | `.edgeone` |
 
-构建命令在 Dashboard 项目级配置；同时在 Bindings 绑定 `DB` 与 `BUCKET`，在 Environment variables 添加密钥。
-
-也可以使用命令行直接上传：
-
-```bash
-pnpm build
-pnpm deploy
-```
+在项目环境变量中设置 `CF_ACCOUNT_ID`、`D1_DATABASE_ID`、`CF_API_TOKEN`、`S3_ENDPOINT`、`S3_ACCESS_KEY_ID`、`S3_ACCESS_KEY_SECRET`、`S3_BUCKET`、`SESSION_SECRET`（强随机，≥32 字符），并按需设置邮件相关变量。构建产物由 `@edgeone/astro` 与 `scripts/eo-postbuild.mjs` 生成在 `.edgeone/`。
 
 ## 说明
 
-- 仓库不包含真实凭据，会话密钥通过 Cloudflare Secrets 设置
+- 仓库不包含真实凭据，密钥通过 EdgeOne Makers 项目环境变量设置
 - 配置版本号保存在 D1，保存配置后前台缓存随之失效
 - 前台主题的配置说明可参考 [Firefly 文档](https://docs-firefly.cuteleaf.cn/)

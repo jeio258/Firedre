@@ -11,7 +11,7 @@ USER_SESSION_SECRET=dev-user-session-secret-firedre-0000000
 # 生产必须显式 ENVIRONMENT=prod，否则只打印正文写 mail_log、不发信（日志里会以 [mail:dev skip] 标明）
 ENVIRONMENT=dev
 MAIL_PROVIDER=
-# SMTP（worker-mailer，465 隐式 TLS / 587 STARTTLS）
+# SMTP（Cloudflare 走 worker-mailer，Node/EdgeOne 走 node:net/node:tls；465 隐式 TLS / 587 STARTTLS）
 # SMTP_PASS 填「授权码」而非登录密码：QQ/163 等需先在网页端设置里开启 SMTP 服务，
 # 且服务商常按出口 IP 风控直接回 535，Worker 出口为境外机房时尤其容易命中
 SMTP_HOST=
@@ -34,3 +34,23 @@ GITHUB_CLIENT_ID=
 GITHUB_CLIENT_SECRET=
 GOOGLE_CLIENT_ID=
 GOOGLE_CLIENT_SECRET=
+
+# ---------- EdgeOne 运行时适配 ----------
+# 【生产必需】D1 通过 Cloudflare HTTP API 访问（server 端 env.DB 依赖以下三项）
+CF_ACCOUNT_ID=
+D1_DATABASE_ID=
+CF_API_TOKEN=
+
+# 【生产必需】BUCKET（R2 / S3 兼容存储）连接信息，供附件、相册、备份等读写使用
+S3_ENDPOINT=
+S3_BUCKET=
+S3_REGION=auto
+S3_ACCESS_KEY_ID=
+S3_ACCESS_KEY_SECRET=
+
+# 【可选】ISR 缓存主动刷新令牌（配置后可在后台触发 purge，生产建议配置）
+PURGE_TOKEN=
+# 【可选】站点对外域名（用于 ISR purge 拼接完整 URL；不填则由请求 Host 推导）
+SITE_HOST=
+# 【可选】true 表示中国大陆加速区域（影响 ISR purge 接口地址），默认 false
+IS_MAINLAND=false

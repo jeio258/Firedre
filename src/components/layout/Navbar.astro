@@ -1,6 +1,6 @@
 ---
-import { Picture } from "astro:assets";
 import * as path from "node:path";
+import { getMe } from "@server/auth/account/session";
 import {
 	getMusicConfig,
 	getNavbarConfig,
@@ -8,19 +8,17 @@ import {
 	getSiteConfig,
 	getWallpaperConfig,
 } from "@shared/config/runtime";
-import { getFallbackFormat, getImageFormats } from "@shared/utils/image-utils";
 import { url } from "@shared/utils/url-utils";
 import type { ImageMetadata } from "astro";
 import { Icon } from "astro-icon/components";
 import UserEntry from "@/components/auth/UserEntry.svelte";
-import { getMe } from "@server/auth/account/session";
-import { cfEnv } from "@/lib/api";
 import DisplaySettings from "@/components/controls/DisplaySettingsIntegrated.svelte";
 import LightDarkSwitch from "@/components/controls/LightDarkSwitch.svelte";
 import Search from "@/components/controls/Search.svelte";
 import MusicPlayer from "@/components/features/MusicPlayer.astro";
 import I18nKey from "@/i18n/i18nKey";
 import { i18n } from "@/i18n/translation";
+import { cfEnv } from "@/lib/api";
 import type { NavBarLink } from "@/types/config";
 import { toClientSettings } from "@/utils/client-settings";
 import { isHomePage } from "@/utils/layout-utils";

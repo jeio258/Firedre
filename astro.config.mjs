@@ -157,6 +157,7 @@ export default defineConfig({
 					"calendar-clock-outline",
 					"calendar-month-outline-rounded",
 					"calendar-month-rounded",
+					"local-fire-department-rounded",
 					"calendar-today",
 					"calendar-today-outline-rounded",
 					"chat",
