@@ -7,10 +7,10 @@ export const siteDefaults = {
 		cardFollowTheme: false,
 		cardRadius: 1,
 		faviconUrl: "/favicon/firefly-32.png",
-		title: "临渊羡鱼",
+		title: "Firedre",
 		subtitle: "",
 		description:
-			"Firedre 是运行在 Cloudflare 上的个人博客，使用 Astro 7 SSR、D1 与 R2，支持后台管理。",
+			"Firedre 是部署在 EdgeOne Makers 上的个人博客，使用 Astro 7 SSR，数据存于 Cloudflare D1 与 R2，支持后台管理。",
 		siteUrl: "https://firedre.994613.xyz",
 		siteStartDate: "2025-01-01",
 		timezone: "Asia/Shanghai",
@@ -31,8 +31,7 @@ export const siteDefaults = {
 		pageVndb: false,
 		pageMal: true,
 		pageSponsor: true,
-		keywords:
-			"Firedre, Firefly, Cloudflare, 个人博客, 技术博客, 云原生, ACGN, 动态, 相册, 追番",
+		keywords: "Firedre, Astro, EdgeOne, Cloudflare, D1, R2, 个人博客, 技术博客",
 		// ── 结构字段（非后台可编辑项） ──
 		lang: resolveSiteLang("zh_CN"),
 		foldArticle: true,
@@ -84,16 +83,16 @@ export const siteDefaults = {
 			},
 			grid: { masonry: false, columnWidth: 320, coverFullWidth: false },
 		},
-		bilibili: { uid: "38932988" },
+		bilibili: { uid: "" },
 		bangumi: {
-			userId: "1143164",
+			userId: "",
 			apiUrl: "https://api.bangumi.pro",
 			subjectBaseUrl: "https://api.bangumi.pro/subject/",
 			categoryOrder: ["anime", "book", "music", "game"],
 			nsfw: "hide",
 		},
 		vndb: {
-			userId: "u358128",
+			userId: "",
 			downloadCovers: false,
 			apiUrl: "https://api.vndb.org/kana",
 			vnBaseUrl: "https://vndb.org/",
@@ -117,7 +116,7 @@ export const siteDefaults = {
 		avatar: "",
 		bio: "一只爱睡懒觉的猫",
 		links:
-			'[{"name":"qq","icon":"fa7-brands:qq","url":"https://qm.qq.com/q/ZGsFa8qX2G","showName":false},{"name":"GitHub","icon":"fa7-brands:github","url":"https://github.com/jeio258","showName":false},{"name":"Email","icon":"fa7-solid:envelope","url":"mailto:xiaye@msn.com","showName":false},{"name":"RSS","icon":"fa7-solid:rss","url":"/rss/","showName":false}]',
+			'[{"name":"GitHub","icon":"fa7-brands:github","url":"https://github.com/jeio258/Firedre","showName":false},{"name":"RSS","icon":"fa7-solid:rss","url":"/rss/","showName":false}]',
 	},
 	panel: {
 		enable: false,

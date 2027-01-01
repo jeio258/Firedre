@@ -54,16 +54,9 @@ export const appearanceDefaults = {
 				playerMode: "random",
 				homeText: {
 					enable: true,
-					title: "Lovely firefly!",
+					title: "Firedre",
 					titleSize: "4.5rem",
-					subtitle: [
-						"在染红的茧中，我曾安息",
-						"从破碎的天空，我自由坠落",
-						"在寂静的星辰间，我沉眠",
-						"在发光的萤火之上，我即将凝视",
-						"从未梦见的夜晚，我自此闪耀",
-						"在最终的明日，我全然绽放",
-					],
+					subtitle: ["基于 Astro 与 EdgeOne 的动态博客"],
 					subtitleSize: "1.5rem",
 					typewriter: {
 						enable: true,
@@ -78,16 +71,6 @@ export const appearanceDefaults = {
 							icon: "fa7-brands:github",
 							url: "https://github.com/jeio258/Firedre",
 							showName: true,
-						},
-						{
-							name: "Email",
-							icon: "fa7-solid:envelope",
-							url: "mailto:xiaye@msn.com",
-						},
-						{
-							name: "Sponsor",
-							icon: "material-symbols:favorite",
-							url: "https://blog.cuteleaf.cn/sponsor/",
 						},
 						{ name: "RSS", icon: "fa7-solid:rss", url: "/rss/" },
 					],
@@ -224,7 +207,7 @@ export const appearanceDefaults = {
 						image: {
 							src: "/assets/images/ad/ad1.webp",
 							alt: "广告横幅",
-							link: "https://haoka.lot-ml.com/plugreg.html?agentid=1423316",
+							link: "",
 							external: true,
 						},
 						closable: false,
@@ -243,8 +226,7 @@ export const appearanceDefaults = {
 				specificConfig: {
 					ad: {
 						title: "支持博主",
-						content:
-							"如果本站内容对你有帮助，可以打赏支持。",
+						content: "如果本站内容对你有帮助，可以打赏支持。",
 						link: {
 							text: "支持一下",
 							url: "about/",
@@ -300,14 +282,9 @@ export const appearanceDefaults = {
 				showOnPostPage: true,
 			},
 			{
-				type: "siteInfo",
+				type: "profile",
 				enable: true,
 				showOnPostPage: true,
-				specificConfig: {
-					siteInfo: {
-						unknownBuildPlatform: "Unknown CI",
-					},
-				},
 			},
 			{
 				type: "hitokoto",
