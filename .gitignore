@@ -76,3 +76,6 @@ AI_CONTEXT.md
 
 # Windows 拷贝残留的 NTFS 备选数据流
 *Zone.Identifier
+
+# EdgeOne 构建产物
+.edgeone/

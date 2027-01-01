@@ -1,7 +1,7 @@
 import { setMaxListeners } from "node:events";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import cloudflare from "@astrojs/cloudflare";
+import edgeone from "@edgeone/astro";
 import svelte from "@astrojs/svelte";
 import swup from "@swup/astro";
 import tailwindcss from "@tailwindcss/vite";
@@ -14,9 +14,7 @@ if (process.env.NODE_ENV === "development") {
 	setMaxListeners(20);
 }
 
-const adapter = cloudflare({
-	imageService: "passthrough",
-});
+const adapter = edgeone();
 
 // 构建信息在构建时一次性捕获（SiteInfo 组件展示用）：
 // Workers 运行时的 process.platform/arch/version 是 workerd 的值，
@@ -334,35 +332,14 @@ export default defineConfig({
 					return null;
 				},
 			},
-			// 纯 astro dev（v12 适配器，非 workerd）时 cloudflare:workers 不可用，垫片避免模块加载崩溃
+			// EdgeOne 运行时：把 Cloudflare 的 cloudflare:workers 入口映射到本地适配层（D1 HTTP / R2 S3 / 内存缓存）
 			{
-				name: "firedre:cf-env-dev-shim",
-				config(config) {
-					// v12 适配器的 astro dev 运行在 Node（非 workerd），cloudflare:workers 由垫片提供；
-					// 生产构建/部署必须保持真实 CF env（D1/R2/secrets），不做替换。
-					if (process.env.NODE_ENV !== "production" && !process.env.CF_PAGES) {
-						config.resolve ||= {};
-						config.resolve.alias ||= [];
-						config.resolve.alias.push({
-							find: "cloudflare:workers",
-							replacement: new URL("./src/lib/cf-dev-shim.ts", import.meta.url)
-								.pathname,
-						});
-					}
-				},
+				name: "firedre:eo-env-alias",
+				enforce: "pre",
 				resolveId(source) {
-					if (
-						source === "cloudflare:workers" &&
-						process.env.NODE_ENV !== "production" &&
-						!process.env.CF_PAGES
-					) {
-						return "\0firedre-cf-env-shim";
+					if (source === "cloudflare:workers") {
+						return fileURLToPath(new URL("./src/lib/eo-env.ts", import.meta.url));
 					}
-					return null;
-				},
-				load(id) {
-					if (id === "\0firedre-cf-env-shim")
-						return `export { env, context, caches } from ${JSON.stringify(new URL("./src/lib/cf-dev-shim.ts", import.meta.url).pathname)};`;
 					return null;
 				},
 			},
