@@ -5,7 +5,7 @@ import edgeone from "@edgeone/astro";
 import svelte from "@astrojs/svelte";
 import swup from "@swup/astro";
 import tailwindcss from "@tailwindcss/vite";
-import { defineConfig, fontProviders } from "astro/config";
+import { defineConfig, fontProviders, passthroughImageService } from "astro/config";
 import icon from "astro-icon";
 import { fontConfig, fontsList, siteConfig } from "./src/config";
 import { collectUsedFontCssVars } from "./src/utils/fontHelper";
@@ -49,8 +49,9 @@ const buildOs = `${buildOsNames[process.platform] ?? process.platform} / ${build
 export default defineConfig({
 	site: siteConfig.site_url,
 
-	// Firedre：全站 SSR（纯动态），Cloudflare Workers + Static Assets
+	// Firedre：全站 SSR（纯动态）；EdgeOne 无图像优化端点，图片直通原文件
 	output: "server",
+	image: { service: passthroughImageService() },
 
 	trailingSlash: "always",
 
