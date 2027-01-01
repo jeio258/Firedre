@@ -183,12 +183,12 @@ const logoVariants = await Promise.all(
     </script>
     <div class:list={[
         className,
-        "overflow-visible! h-18 px-4"
+        "overflow-visible! h-18 px-3 md:px-4"
     ]}>
         <div class="mx-auto h-full w-full max-w-(--page-width) grid grid-cols-[auto_minmax(0,1fr)_auto] items-center">
-            <a href={url('/')} class="btn-plain scale-animation rounded-lg h-13 px-3 md:px-5 font-bold active:scale-95">
+            <a href={url('/')} class="btn-plain scale-animation min-w-max rounded-lg h-13 px-2.5 md:px-5 font-bold active:scale-95">
                 <div class:list={[
-                    "flex flex-row items-center text-md",
+                    "flex flex-row items-center text-md whitespace-nowrap",
                     navbarConfig.followTheme ? "text-(--primary-text)" : "dark:text-white text-black"
                 ]} style="font-family: var(--font-navbar-title, inherit)">
                                     {logoConfig?.type === "icon" ? (

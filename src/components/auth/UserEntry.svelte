@@ -82,9 +82,12 @@ async function logout() {
 	{:else if !me}
 		<a
 			href={`/login/?next=${encodeURIComponent(nextPath())}`}
-			class="btn-plain scale-animation inline-flex h-[44px] items-center gap-1.5 rounded-lg px-3 text-sm active:scale-90"
+			class="btn-plain scale-animation inline-flex h-[44px] w-[44px] lg:w-auto items-center justify-center gap-1.5 rounded-lg px-0 lg:px-3 text-sm active:scale-90"
 		>
-			登录 / 注册
+			<span class="hidden lg:inline">登录 / 注册</span>
+			<span class="lg:hidden inline-flex" aria-hidden="true">
+				<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg>
+			</span>
 		</a>
 	{:else}
 		<button
