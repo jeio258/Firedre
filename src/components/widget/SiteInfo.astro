@@ -30,7 +30,15 @@ const buildTime = formatDateI18nWithTime(
 	getSiteConfig(Astro.locals),
 );
 
-const buildPlatform = "Cloudflare Pages";
+// 平台跟随部署配置（构建环境变量可覆盖；本分支默认适配器为 EdgeOne）
+const platformEnv = import.meta.env as unknown as Record<
+	string,
+	string | undefined
+>;
+const buildPlatform =
+	platformEnv.PUBLIC_DEPLOY_PLATFORM ||
+	platformEnv.DEPLOY_PLATFORM ||
+	(platformEnv.CF_PAGES ? "Cloudflare Pages" : "EdgeOne Pages");
 
 const systemInfo = __BUILD_OS__;
 
@@ -51,7 +59,7 @@ const mainItems = [
 	{
 		icon: "mdi:clover",
 		label: i18n(I18nKey.siteInfoBlogVersion),
-		value: `Firefly v${__FIREDRE_VERSION__}`,
+		value: `Firedre v${__FIREDRE_VERSION__}`,
 		href: "https://github.com/jeio258/Firedre",
 	},
 	{
@@ -75,7 +83,7 @@ const detailItems: {
 	},
 	{
 		icon: "mdi:clover",
-		label: "Firefly",
+		label: "Firedre",
 		value: `v${__FIREDRE_VERSION__}`,
 	},
 	{

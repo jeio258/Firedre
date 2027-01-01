@@ -1,6 +1,6 @@
 ---
 // 原生评论外壳：SSR 只烘匿名首屏（HTML 全页缓存 180s，登录态禁止进 HTML），
-// 挂载后由 Native.svelte 重新拉取并把登录态待审评论合并进来
+// SSR 首屏成功时客户端直接复用；仅首屏缺失/失败时才在挂载后补拉
 import {
 	COMMENT_PAGE_SIZE,
 	type CommentListResult,
@@ -22,16 +22,18 @@ let initial: CommentListResult = {
 	page: 1,
 	pageSize: COMMENT_PAGE_SIZE,
 };
+let initialLoaded = false;
 try {
 	initial = await listComments(cfEnv.DB, {
 		target: path,
 		page: 1,
 		pageSize: COMMENT_PAGE_SIZE,
 	});
+	initialLoaded = true;
 } catch (error) {
 	// D1 异常不阻断整页渲染：首屏空列表由客户端重试
 	console.error("[comments] 首屏评论加载失败:", error);
 }
 ---
 
-<Native client:visible target={path} {initial} />
+<Native client:visible target={path} {initial} {initialLoaded} />

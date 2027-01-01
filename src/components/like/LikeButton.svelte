@@ -7,15 +7,17 @@ interface Props {
 	initialLiked?: boolean;
 }
 
-let { slug, initialCount = 0, initialLiked = false }: Props = $props();
+let { slug, initialCount, initialLiked = false }: Props = $props();
 
-let count = $state(untrack(() => initialCount));
+let count = $state(untrack(() => initialCount ?? 0));
+let countReady = $state(untrack(() => initialCount !== undefined));
 let liked = $state(untrack(() => initialLiked));
 let authenticated = $state(false);
 let authChecked = $state(false);
 let busy = $state(false);
 let hint = $state("");
 let hintTimer: ReturnType<typeof setTimeout> | undefined;
+let loginTimer: ReturnType<typeof setTimeout> | undefined;
 
 // GET 与首次点击的竞态：POST 一开始就作废在途的状态拉取，避免后到的旧响应覆盖点赞结果
 let loadTicket = 0;
@@ -42,12 +44,16 @@ onMount(() => {
 			}
 		} catch {
 			// 计数只是装饰，失败时保持 SSR 种子值
+		} finally {
+			if (ticket === loadTicket) countReady = true;
 		}
 	})();
 });
 
 onDestroy(() => {
+	loadTicket += 1;
 	if (hintTimer) clearTimeout(hintTimer);
+	if (loginTimer) clearTimeout(loginTimer);
 });
 
 function showHint(text: string) {
@@ -56,6 +62,11 @@ function showHint(text: string) {
 	hintTimer = setTimeout(() => {
 		hint = "";
 	}, 2200);
+}
+
+function scheduleGoLogin() {
+	if (loginTimer) clearTimeout(loginTimer);
+	loginTimer = setTimeout(goLogin, 600);
 }
 
 function goLogin() {
@@ -69,7 +80,7 @@ async function toggle() {
 	// 已确认未登录就直接跳转；未知（首次 GET 失败）则交给 POST 的 401 判定
 	if (authChecked && !authenticated) {
 		showHint("请先登录");
-		setTimeout(goLogin, 600);
+		scheduleGoLogin();
 		return;
 	}
 
@@ -93,7 +104,7 @@ async function toggle() {
 			authenticated = false;
 			authChecked = true;
 			showHint("请先登录");
-			setTimeout(goLogin, 600);
+			scheduleGoLogin();
 			return;
 		}
 
@@ -143,7 +154,7 @@ async function toggle() {
         d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"
       />
     </svg>
-    <span class="font-medium tabular-nums">{count}</span>
+    <span class="font-medium tabular-nums inline-block min-w-[1ch] text-center">{countReady ? count : ""}</span>
     <span>{liked ? "已赞" : "点赞"}</span>
   </button>
 

@@ -9,7 +9,6 @@ import {
 	getWallpaperConfigFromWindow,
 } from "@shared/config/runtime";
 import type { WALLPAPER_MODE } from "@/types/config";
-import { backgroundWallpaper } from "../../config";
 import { isHomePage as checkIsHomePage } from "../layout-utils";
 import { applyStoredOverlaySettingsToDocument } from "./overlay";
 
@@ -76,6 +75,7 @@ export function updateNavbarTransparency(mode: WALLPAPER_MODE): void {
 	const navbar = document.getElementById("navbar");
 	if (!navbar) return;
 
+	const wallpaperConfig = getWallpaperConfigFromWindow();
 	let transparentMode: string;
 	let blurAmount: number;
 
@@ -89,7 +89,7 @@ export function updateNavbarTransparency(mode: WALLPAPER_MODE): void {
 	} else if (mode === WALLPAPER_FULLSCREEN) {
 		const isHomePage = checkIsHomePage(window.location.pathname);
 		const dynamicTransparent =
-			backgroundWallpaper.fullscreen?.navbar?.dynamicTransparent ?? false;
+			wallpaperConfig.fullscreen?.navbar?.dynamicTransparent ?? false;
 		if (isHomePage && dynamicTransparent) {
 			transparentMode = "semifull";
 			blurAmount = 0;
@@ -99,9 +99,8 @@ export function updateNavbarTransparency(mode: WALLPAPER_MODE): void {
 		}
 	} else {
 		// Banner模式：使用配置的透明模式和模糊效果
-		transparentMode =
-			backgroundWallpaper.banner?.navbar?.transparentMode || "semi";
-		blurAmount = backgroundWallpaper.banner?.navbar?.blur ?? 20;
+		transparentMode = wallpaperConfig.banner?.navbar?.transparentMode || "semi";
+		blurAmount = wallpaperConfig.banner?.navbar?.blur ?? 20;
 	}
 
 	navbar.setAttribute("data-transparent-mode", transparentMode);

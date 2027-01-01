@@ -146,11 +146,19 @@ const bannerPostMeta = {
 };
 
 const siteUrl = getSiteConfig(Astro.locals).site_url;
+// 与 HTML 缓存键（仅 pathname）一致，canonical/JSON-LD 剔除 query
+const canonicalUrl = toAbsoluteUrl(Astro.url.pathname, siteUrl) ?? siteUrl;
 const siteCfg = getSiteConfig(Astro.locals);
 const sponsorCfg = getSponsorConfig(Astro.locals);
 
 // 文章底部区块开关（后台可切换，静态配置兜底）
 const postConfig = getSiteConfig(Astro.locals).post;
+// 仅复用已读取的文章对象字段做点赞种子，不新增点赞 SSR 查询
+const likeSeed = postDetail as typeof postDetail & {
+	likeCount?: number;
+	likes?: number;
+	liked?: boolean;
+};
 const coverCfg = getCoverConfig(Astro.locals);
 const processedImage = processCoverImageSync(
 	entry.data.image,
@@ -218,7 +226,7 @@ if (entry.data.category) {
 		url: toAbsoluteUrl(getCategoryUrl(entry.data.category), siteUrl) ?? siteUrl,
 	});
 }
-breadcrumbItems.push({ name: entry.data.title, url: Astro.url.toString() });
+breadcrumbItems.push({ name: entry.data.title, url: canonicalUrl });
 
 const breadcrumbList = buildBreadcrumbList(breadcrumbItems);
 
@@ -251,8 +259,8 @@ const jsonLd = {
 			...(entry.data.updated
 				? { dateModified: entry.data.updated.toISOString() }
 				: {}),
-			mainEntityOfPage: { "@type": "WebPage", "@id": Astro.url.toString() },
-			url: Astro.url.toString(),
+			mainEntityOfPage: { "@type": "WebPage", "@id": canonicalUrl },
+			url: canonicalUrl,
 			inLanguage: entry.data.lang
 				? entry.data.lang.replace("_", "-")
 				: siteConfig.lang.replace("_", "-"),
@@ -546,7 +554,12 @@ const [relatedPosts, seriesData] = await Promise.all([
       {
         !entry.data.password && (
           <div class="mb-6 flex justify-center onload-animation">
-            <LikeButton slug={entry.id} client:visible />
+            <LikeButton
+              slug={entry.id}
+              initialCount={likeSeed.likeCount ?? likeSeed.likes}
+              initialLiked={likeSeed.liked}
+              client:visible
+            />
           </div>
         )
       }
@@ -554,16 +567,27 @@ const [relatedPosts, seriesData] = await Promise.all([
   </div>
 
   {
-    siteConfig.post.showLastModified && (() => {
+    postConfig.showLastModified && (() => {
       const lastModified = dayjs(entry.data.updated || entry.data.published);
       const dateStr = lastModified.format("YYYY-MM-DD");
-      const outdatedThreshold = siteConfig.post.outdatedThreshold ?? 1;
+      const outdatedThreshold = postConfig.outdatedThreshold ?? 1;
+      const daysDiff = Math.max(
+        0,
+        Math.floor((Date.now() - lastModified.valueOf()) / 86400000),
+      );
+      const isOutdated = daysDiff >= outdatedThreshold;
+      const daysTemplate = i18n(I18nKey.lastModifiedDaysAgo);
+      const daysText =
+        daysDiff >= 1 && daysTemplate
+          ? `，${daysTemplate.replace("{days}", String(daysDiff))}`
+          : "";
 
+      // SSR 直接计算显隐与文案，软导航随 HTML 替换自然刷新，无需一次性客户端脚本
       return (
-        <div 
-          id="outdated-card" 
-          class="card-base p-6 mb-4 hidden" 
-          data-date={lastModified.toISOString()} 
+        <div
+          id="outdated-card"
+          class:list={["card-base p-6 mb-4", { hidden: !isOutdated }]}
+          data-date={lastModified.toISOString()}
           data-threshold={outdatedThreshold}
         >
           <div class="flex items-center gap-2">
@@ -577,9 +601,15 @@ const [relatedPosts, seriesData] = await Promise.all([
             <div class="flex flex-col gap-0.1">
               <div class="text-[1.0rem] leading-tight text-black/75 dark:text-white/75">
                 {i18n(I18nKey.lastModifiedPrefix)}{dateStr}
-                <span id="days-ago-text" data-template={i18n(I18nKey.lastModifiedDaysAgo)}></span>
+                <span id="days-ago-text" data-template={daysTemplate}>{daysText}</span>
               </div>
-              <p id="outdated-warning" class="text-[0.8rem] leading-tight text-black/75 dark:text-white/75 hidden">
+              <p
+                id="outdated-warning"
+                class:list={[
+                  "text-[0.8rem] leading-tight text-black/75 dark:text-white/75",
+                  { hidden: !isOutdated || daysDiff < 1 },
+                ]}
+              >
                 {i18n(I18nKey.lastModifiedOutdated)}
               </p>
             </div>
@@ -588,37 +618,6 @@ const [relatedPosts, seriesData] = await Promise.all([
       );
     })()
   }
-
-  <script>
-    const card = document.getElementById('outdated-card');
-    const dateStr = card?.dataset.date;
-
-    if (card && dateStr) {
-
-      const lastModified = new Date(dateStr);
-      const daysDiff = Math.floor(
-        (Date.now() - lastModified.getTime()) / 86400000,
-      );
-      const threshold = Number(card.dataset.threshold);
-
-      // 如果超過閾值，就顯示卡片與提示文字
-      if (daysDiff >= threshold) {
-        card.classList.remove('hidden');
-
-        if (daysDiff >= 1) {
-          const textEl = document.getElementById('days-ago-text');
-          if (textEl && textEl.dataset.template) {
-            textEl.textContent = `，${textEl.dataset.template.replace("{days}", daysDiff.toString())}`;
-          }
-
-          const warningEl = document.getElementById('outdated-warning');
-          if (warningEl) {
-            warningEl.classList.remove('hidden');
-          }
-        }
-      }
-    }
-  </script>
 
   {
     postConfig.postNavigation && (

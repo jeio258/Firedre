@@ -1,6 +1,6 @@
 import { getWallpaperConfig } from "@shared/config/runtime";
 import { getImageQuality } from "@shared/utils/image-utils";
-import { backgroundWallpaper, displaySettingsConfig } from "@/config";
+import { displaySettingsConfig } from "@/config";
 import { getBackgroundImages } from "@/utils/layout-utils";
 
 export interface BannerPostMeta {
@@ -52,8 +52,9 @@ export interface BannerVisibilityState {
 	mobileQuality: number;
 }
 
-function getRandomSubtitle(): string | undefined {
-	const subtitle = backgroundWallpaper.common?.homeText?.subtitle;
+function getRandomSubtitle(
+	subtitle: string | string[] | undefined,
+): string | undefined {
 	if (Array.isArray(subtitle)) {
 		const randomIndex = Math.floor(Math.random() * subtitle.length);
 		return subtitle[randomIndex];
@@ -96,9 +97,9 @@ export function getBannerVisibilityState(
 	const boolOr = (v: unknown, fallback: boolean): boolean =>
 		typeof v === "boolean" ? v : fallback;
 
+	const wallpaperConfig = getWallpaperConfig({ settings });
 	const wallpaperMode =
-		(typeof themeS.mode === "string" && (themeS.mode as string)) ||
-		backgroundWallpaper.mode;
+		(typeof themeS.mode === "string" && themeS.mode) || wallpaperConfig.mode;
 	const isBannerMode = wallpaperMode === "banner";
 	const isFullscreenMode = wallpaperMode === "fullscreen";
 	const isOverlayMode = wallpaperMode === "overlay";
@@ -112,7 +113,7 @@ export function getBannerVisibilityState(
 	const wavesConfig =
 		typeof effectsWaves === "boolean"
 			? effectsWaves
-			: backgroundWallpaper.banner?.waves?.enable;
+			: wallpaperConfig.banner?.waves?.enable;
 	const wavesSwitchable = boolOr(
 		panelS.wavesSwitchable,
 		displaySettingsConfig.wavesSwitchable,
@@ -128,7 +129,7 @@ export function getBannerVisibilityState(
 	const gradientConfig =
 		typeof effectsGradient === "boolean"
 			? effectsGradient
-			: backgroundWallpaper.banner?.gradient?.enable;
+			: wallpaperConfig.banner?.gradient?.enable;
 	const gradientSwitchable = boolOr(
 		panelS.gradientSwitchable,
 		displaySettingsConfig.gradientSwitchable,
@@ -141,18 +142,18 @@ export function getBannerVisibilityState(
 		typeof gradientConfig === "object"
 			? gradientConfig.mobile
 			: (gradientConfig ?? true);
-	const gradientHeight = backgroundWallpaper.banner?.gradient?.height ?? "10%";
+	const gradientHeight = wallpaperConfig.banner?.gradient?.height ?? "10%";
 	const shouldRenderGradient =
 		gradientEnabledOnDesktop || gradientEnabledOnMobile || gradientSwitchable;
 
 	const homeTextEnable =
 		(typeof themeS.homeTextEnable === "boolean"
 			? themeS.homeTextEnable
-			: backgroundWallpaper.common?.homeText?.enable) ?? false;
+			: wallpaperConfig.common?.homeText?.enable) ?? false;
 	const showHomeText =
 		(isBannerMode || isFullscreenMode) && !!homeTextEnable && isHomePageCheck;
 	const homeTextLinksEnable =
-		backgroundWallpaper.common?.homeText?.linksEnable !== false;
+		wallpaperConfig.common?.homeText?.linksEnable !== false;
 
 	const showBannerPostMeta =
 		(isBannerMode || isWallpaperSwitchable) &&
@@ -162,7 +163,7 @@ export function getBannerVisibilityState(
 		!!bannerPostMeta;
 
 	const bannerPostInfoMode =
-		backgroundWallpaper.banner?.postInfo?.mode ?? "description";
+		wallpaperConfig.banner?.postInfo?.mode ?? "description";
 
 	const bannerDescriptionWidth = getBannerDescriptionWidth(
 		bannerPostMeta?.description,
@@ -174,7 +175,7 @@ export function getBannerVisibilityState(
 	const dimOpacity =
 		(typeof themeS.dimOpacity === "number"
 			? themeS.dimOpacity
-			: backgroundWallpaper.common?.dimOpacity) ?? 0.15;
+			: wallpaperConfig.common?.dimOpacity) ?? 0.15;
 
 	const showBannerPageTitle =
 		(isBannerMode || isWallpaperSwitchable) &&
@@ -183,16 +184,14 @@ export function getBannerVisibilityState(
 		!isPostPage &&
 		!!title;
 
-	const backgroundImages = getBackgroundImages(
-		getWallpaperConfig({ settings }).src,
-	);
+	const backgroundImages = getBackgroundImages(wallpaperConfig.src);
 	const configQuality = getImageQuality();
 	const mobileQuality = Math.round(configQuality * 0.9);
 
 	const bannerCarouselEnabledDefault =
 		(typeof themeS.carousel === "boolean"
 			? themeS.carousel
-			: backgroundWallpaper.common?.carousel?.enable) ?? false;
+			: wallpaperConfig.common?.carousel?.enable) ?? false;
 	const bannerCarouselSwitchable = boolOr(
 		panelS.bannerCarouselSwitchable,
 		displaySettingsConfig.bannerCarouselSwitchable,
@@ -200,13 +199,13 @@ export function getBannerVisibilityState(
 	const bannerCarouselInterval = Math.max(
 		(typeof themeS.carouselInterval === "number"
 			? themeS.carouselInterval
-			: backgroundWallpaper.common?.carousel?.interval) ?? 5000,
+			: wallpaperConfig.common?.carousel?.interval) ?? 5000,
 		3000,
 	);
 	const bannerCarouselEffect =
 		(typeof themeS.carouselTransition === "string" &&
 			(themeS.carouselTransition as string)) ||
-		(backgroundWallpaper.common?.carousel?.transitionEffect ?? "fade");
+		(wallpaperConfig.common?.carousel?.transitionEffect ?? "fade");
 	const hasMultipleImages =
 		backgroundImages.desktop.length > 1 || backgroundImages.mobile.length > 1;
 
@@ -231,7 +230,9 @@ export function getBannerVisibilityState(
 		homeTextEnable,
 		showHomeText,
 		homeTextLinksEnable,
-		initialRandomSubtitle: getRandomSubtitle(),
+		initialRandomSubtitle: getRandomSubtitle(
+			wallpaperConfig.common?.homeText?.subtitle,
+		),
 		showBannerPostMeta,
 		bannerPostInfoMode,
 		bannerDescriptionWidth,

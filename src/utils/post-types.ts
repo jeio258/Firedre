@@ -14,6 +14,8 @@ export interface PostFrontmatterLike {
 	licenseName: string;
 	licenseUrl: string;
 	comment: boolean;
+	words?: number;
+	minutes?: number;
 	password: string;
 	passwordHint: string;
 	series: string;
@@ -42,6 +44,7 @@ export interface ApiPostListItem {
 	cover?: string;
 	path: string;
 	words?: number;
+	minutes?: number;
 	pin_order?: number;
 	pinned?: boolean;
 	password?: string;
@@ -108,6 +111,8 @@ export function apiPostToPostForList(item: ApiPostListItem): PostForList {
 			licenseName: str(fm.licenseName),
 			licenseUrl: str(fm.licenseUrl),
 			comment: bool(fm.comment, true),
+			words: num(item.words ?? fm.words),
+			minutes: num(item.minutes ?? fm.minutes),
 			password: str(fm.password ?? item.password),
 			passwordHint: str(fm.passwordHint),
 			series,
