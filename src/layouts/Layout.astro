@@ -14,7 +14,6 @@ import WavesEffect from "@components/features/WavesEffect.astro";
 import ConfigCarrier from "@components/layout/ConfigCarrier.astro";
 import FaviconLinks from "@components/layout/FaviconLinks.astro";
 import SiteSeoMeta from "@components/layout/SiteSeoMeta.astro";
-import { zh_CN } from "@i18n/languages/zh_CN";
 import type { AllPostMetaEntry } from "@server/posts/allPostMeta";
 import {
 	getExpressiveCodeConfig,
@@ -38,6 +37,7 @@ import {
 	BANNER_HEIGHT_NON_HOME,
 	PAGE_WIDTH,
 } from "@/constants/constants";
+import { loadDictionary } from "@/i18n/translation";
 import { toClientSettings } from "@/utils/client-settings";
 import { serializeInlineJson } from "@/utils/inline-json";
 import { isHomePage } from "@/utils/layout-utils";
@@ -84,9 +84,6 @@ let {
 } = Astro.props;
 
 const isHomePageCheck = isHomePage(Astro.url.pathname);
-
-// 当前构建语言的 i18n 词典（siteConfig.lang 决定，当前仅 zh_CN）
-const currentI18n = zh_CN;
 
 // 后台站点设置（覆盖静态 siteConfig 的关键项）：分组键 + 扁平键并存（见 server/settings/merge.ts）
 // 分组字段取自 shared/config/settings-defaults.ts 真源；D1 可能存入的嵌套对象与静态同形分组在此显式声明
@@ -171,9 +168,15 @@ if ((settings?.post ?? siteConfig.post).generateOgImages && postSlug) {
 }
 
 if (!lang) {
-	lang = `${settings?.lang ?? siteConfig.lang}`;
+	lang =
+		settings?.basic?.lang ||
+		settings?.lang ||
+		getSiteConfig(Astro.locals).lang ||
+		siteConfig.lang;
 }
 const siteLang = lang.replace("_", "-");
+// 注入词典与最终页面语言同源选取，避免客户端恒注入 zh_CN 导致水合文案不一致
+const currentI18n = await loadDictionary(lang);
 
 // 作者个人页（/about/）绝对 URL，作为 Person.url
 const effectiveSiteUrl =
@@ -190,7 +193,7 @@ const avatarUrl = await getAuthorAvatarUrl(
 const aboutUrl = toAbsoluteUrl("/about/", effectiveSiteUrl) ?? effectiveSiteUrl;
 // canonical 基于站点域名 + 路径（去查询串/Host 差异），避免参数变体产生重复收录
 const canonicalUrl =
-	toAbsoluteUrl(Astro.url.pathname, effectiveSiteUrl) ?? Astro.url.toString();
+	toAbsoluteUrl(Astro.url.pathname, effectiveSiteUrl) ?? effectiveSiteUrl;
 
 const siteLogo = await getSiteLogo(effectiveSiteUrl);
 

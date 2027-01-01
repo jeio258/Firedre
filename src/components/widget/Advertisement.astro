@@ -49,8 +49,19 @@ const getPaddingStyle = (): string => {
 };
 
 const paddingStyle = getPaddingStyle();
-// 使用随机 ID 避免多个广告实例冲突
+// DOM id 保持实例唯一；展示计数 key 按广告内容稳定生成，跨页面/软导航累积
 const widgetId = `advertisement-${Math.random().toString(36).slice(2, 8)}`;
+const adIdentity = JSON.stringify({
+	title: adConfig.title ?? "",
+	content: adConfig.content ?? "",
+	link: adConfig.link ?? null,
+	image: adConfig.image ?? null,
+});
+let adHash = 5381;
+for (let i = 0; i < adIdentity.length; i++) {
+	adHash = ((adHash << 5) + adHash) ^ adIdentity.charCodeAt(i);
+}
+const adStorageKey = `ad-display-${(adHash >>> 0).toString(36)}`;
 
 const useContentPadding = !adConfig.padding;
 ---
@@ -131,7 +142,7 @@ const useContentPadding = !adConfig.padding;
   </div>
 </WidgetLayout>
 
-<script is:inline data-swup-ignore-script define:vars={{ widgetId, displayCount: adConfig.displayCount ?? -1, isClosable: !!adConfig.closable }}>
+<script is:inline data-swup-ignore-script define:vars={{ widgetId, storageKey: adStorageKey, displayCount: adConfig.displayCount ?? -1, isClosable: !!adConfig.closable }}>
   function initAd() {
     var widget = document.getElementById(widgetId);
     if (!widget) return;
@@ -139,17 +150,24 @@ const useContentPadding = !adConfig.padding;
     var wrapper = widget.closest(".advertisement-widget");
     if (!wrapper) return;
 
-    // 检查显示次数限制（每个广告独立计数）
+    // 检查显示次数限制（同一广告创意跨页面累积；同一 DOM 重复 init 不重复计数）
     if (displayCount > 0) {
-      var storageKey = "ad-display-" + widgetId;
-      var currentCount = parseInt(localStorage.getItem(storageKey) || "0", 10);
+      try {
+        var currentCount = parseInt(localStorage.getItem(storageKey) || "0", 10);
+        if (!Number.isFinite(currentCount)) currentCount = 0;
 
-      if (currentCount >= displayCount) {
-        wrapper.style.display = "none";
-        return;
+        if (currentCount >= displayCount) {
+          wrapper.style.display = "none";
+          return;
+        }
+
+        if (!wrapper.dataset.adCounted) {
+          localStorage.setItem(storageKey, (currentCount + 1).toString());
+          wrapper.dataset.adCounted = "1";
+        }
+      } catch (_) {
+        // storage 不可用时照常展示广告
       }
-
-      localStorage.setItem(storageKey, (currentCount + 1).toString());
     }
 
     if (isClosable) {
@@ -172,24 +190,36 @@ const useContentPadding = !adConfig.padding;
     }
   }
 
-  initAd();
+  initAd.__adWidgetId = widgetId;
 
-  // 供导航订阅（bundled 脚本）调用本实例的初始化函数
-  window.__advertisementInitFn = initAd;
+  // 每个实例按数组注册，避免多实例互相覆盖全局单函数
+  window.__advertisementInitFns = window.__advertisementInitFns || [];
+  window.__advertisementInitFns.push(initAd);
+  initAd();
 </script>
 
 <script>
   import { onNav } from "@/lib/nav-events";
 
+  type AdInitFn = (() => void) & { __adWidgetId?: string };
   const navWindow = window as Window & {
     __advertisementNavUnbind?: () => void;
-    __advertisementInitFn?: () => void;
+    __advertisementInitFns?: AdInitFn[];
+    __advertisementNavTimer?: ReturnType<typeof setTimeout>;
   };
 
-  // 导航结算后初始新插入的广告；脚本重复求值时先解绑上一次句柄
+  // 导航结算后初始化新插入的广告并清理已卸载实例；脚本重复求值时先解绑上一次句柄
   navWindow.__advertisementNavUnbind?.();
   navWindow.__advertisementNavUnbind = onNav("ready", () => {
-    setTimeout(() => navWindow.__advertisementInitFn?.(), 100);
+    if (navWindow.__advertisementNavTimer) clearTimeout(navWindow.__advertisementNavTimer);
+    navWindow.__advertisementNavTimer = setTimeout(() => {
+      navWindow.__advertisementNavTimer = undefined;
+      const active = (navWindow.__advertisementInitFns ?? []).filter(
+        (fn) => !fn.__adWidgetId || document.getElementById(fn.__adWidgetId),
+      );
+      navWindow.__advertisementInitFns = active;
+      for (const fn of active) fn();
+    }, 100);
   });
 </script>
 

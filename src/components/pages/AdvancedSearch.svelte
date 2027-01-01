@@ -1,7 +1,7 @@
 <script lang="ts">
 import I18nKey from "@i18n/i18nKey";
 import { i18n } from "@i18n/translation";
-import { onMount } from "svelte";
+import { onDestroy, onMount } from "svelte";
 import Icon from "@/components/common/Icon.svelte";
 import type { SearchResult } from "@/global";
 import { searchPostsApi } from "@/utils/search-api";
@@ -25,20 +25,27 @@ const getInitialKeyword = (): string => {
 	return "";
 };
 
+let requestId = 0;
+
 const search = async () => {
-	if (!keyword.trim()) {
+	const currentRequestId = ++requestId;
+	const query = keyword.trim();
+	if (!query) {
 		results = [];
+		isSearching = false;
 		return;
 	}
 	isSearching = true;
 
 	try {
-		results = await searchPostsApi(keyword);
+		const data = await searchPostsApi(query);
+		if (currentRequestId === requestId) results = data;
 	} catch (error) {
+		if (currentRequestId !== requestId) return;
 		console.error("Search error:", error);
 		results = [];
 	} finally {
-		isSearching = false;
+		if (currentRequestId === requestId) isSearching = false;
 	}
 };
 
@@ -52,13 +59,20 @@ onMount(() => {
 	}
 });
 
-let debounceTimer: NodeJS.Timeout;
+let debounceTimer: ReturnType<typeof setTimeout> | undefined;
 const handleInput = () => {
-	clearTimeout(debounceTimer);
+	if (debounceTimer) clearTimeout(debounceTimer);
 	debounceTimer = setTimeout(() => {
-		search();
+		debounceTimer = undefined;
+		void search();
 	}, 300);
 };
+
+onDestroy(() => {
+	if (debounceTimer) clearTimeout(debounceTimer);
+	// 作废在途请求，卸载后不再写状态
+	requestId += 1;
+});
 </script>
 
 <div class="card-base px-6 py-6 md:px-9 md:py-6 mb-4 rounded-(--radius-large)">

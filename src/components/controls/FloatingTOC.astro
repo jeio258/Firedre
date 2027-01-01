@@ -150,6 +150,10 @@ const hideSidebarOnPostPage =
 
   const navWindow = window as Window & {
     __floatingTOCNavUnbind?: () => void;
+    __floatingTOCStartUnbind?: () => void;
+    __floatingTOCGlobalCleanup?: () => void;
+    __floatingTOCBoundContent?: HTMLElement | null;
+    __floatingTOCInitTimer?: ReturnType<typeof setTimeout>;
   };
 
   if (typeof window.FloatingTOC === "undefined") {
@@ -190,57 +194,87 @@ const hideSidebarOnPostPage =
     btn?.classList.remove("toggled");
   }
 
-  // 设置自动关闭功能
-  function setupAutoClose() {
-    // 防止 Swup 切页重跑脚本时重复注册监听器
-    if (window.__floatingTOCAutoCloseInit) return;
-    window.__floatingTOCAutoCloseInit = true;
-    // 监听页面卸载和隐藏
-    window.addEventListener("beforeunload", closeTOC);
-    window.addEventListener("pagehide", closeTOC);
-    window.addEventListener("popstate", closeTOC);
-    
-    document.addEventListener("visibilitychange", () => {
-      if (document.hidden) closeTOC();
-    });
+  function onTocContentClick(e: Event) {
+    const target = e.target as Element | null;
+    const anchor = target?.closest('a[href^="#"]');
+    if (anchor) {
+      window.tocInternalNavigation = true;
+    }
+  }
 
-    // 监听 hashchange（排除TOC内部导航）
-    window.addEventListener("hashchange", () => {
+  function scheduleInit(delay: number) {
+    if (navWindow.__floatingTOCInitTimer) {
+      clearTimeout(navWindow.__floatingTOCInitTimer);
+    }
+    navWindow.__floatingTOCInitTimer = setTimeout(() => {
+      navWindow.__floatingTOCInitTimer = undefined;
+      void initFloatingTOC();
+    }, delay);
+  }
+
+  // 对称绑定全局监听（每次重入先解绑上一批），不拦截/改写 history
+  function bindGlobalListeners() {
+    navWindow.__floatingTOCGlobalCleanup?.();
+
+    let resizeTimeout: ReturnType<typeof setTimeout> | undefined;
+
+    const onVisibilityChange = () => {
+      if (document.hidden) closeTOC();
+    };
+    const onHashChange = () => {
       if (!window.tocInternalNavigation) {
         closeTOC();
       }
       window.tocInternalNavigation = false;
-    });
-
-    // 监听外部链接点击
-    document.addEventListener("click", (e) => {
+    };
+    const onDocumentClick = (e: MouseEvent) => {
       const target = e.target as Element | null;
       const link = target?.closest("a");
       if (!link || !link.href) return;
 
       const href = link.getAttribute("href");
       const isExternalLink = href && !href.startsWith("#") && !href.startsWith("javascript:");
-      
+
       if (isExternalLink && !window.tocInternalNavigation) {
         const tocPanel = document.getElementById("floating-toc-panel");
         if (!tocPanel || !tocPanel.contains(link)) {
           closeTOC();
         }
       }
-    });
-
-    // 拦截 history API
-    const originalPushState = history.pushState;
-    const originalReplaceState = history.replaceState;
-
-    history.pushState = function (...args) {
-      closeTOC();
-      return originalPushState.apply(this, args);
+    };
+    // popstate 只负责关闭面板；重新初始化统一由导航总线 onNav("ready") 结算
+    const onPopState = () => closeTOC();
+    const onLayoutChange = () => updateFloatingTOCVisibility();
+    const onPasswordDecrypted = () => scheduleInit(200);
+    const onResize = () => {
+      if (resizeTimeout) clearTimeout(resizeTimeout);
+      resizeTimeout = setTimeout(() => {
+        updateFloatingTOCVisibility();
+      }, 300);
     };
 
-    history.replaceState = function (...args) {
-      closeTOC();
-      return originalReplaceState.apply(this, args);
+    window.addEventListener("beforeunload", closeTOC);
+    window.addEventListener("pagehide", closeTOC);
+    window.addEventListener("popstate", onPopState);
+    window.addEventListener("hashchange", onHashChange);
+    window.addEventListener("layoutChange", onLayoutChange);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    document.addEventListener("click", onDocumentClick);
+    document.addEventListener("password:decrypted", onPasswordDecrypted);
+    window.addEventListener("resize", onResize);
+
+    navWindow.__floatingTOCGlobalCleanup = () => {
+      window.removeEventListener("beforeunload", closeTOC);
+      window.removeEventListener("pagehide", closeTOC);
+      window.removeEventListener("popstate", onPopState);
+      window.removeEventListener("hashchange", onHashChange);
+      window.removeEventListener("layoutChange", onLayoutChange);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      document.removeEventListener("click", onDocumentClick);
+      document.removeEventListener("password:decrypted", onPasswordDecrypted);
+      window.removeEventListener("resize", onResize);
+      if (resizeTimeout) clearTimeout(resizeTimeout);
+      navWindow.__floatingTOCGlobalCleanup = undefined;
     };
   }
 
@@ -308,61 +342,37 @@ const hideSidebarOnPostPage =
       // 缺失或过时（加密未解密/异常情况）则自动回退 DOM 遍历重建。
       window.FloatingTOC.manager.attach();
 
-      // 设置点击事件 - 标记为 TOC 内部导航
+      // 设置点击事件 - 标记为 TOC 内部导航（重入时先从旧节点解绑）
+      if (navWindow.__floatingTOCBoundContent) {
+        navWindow.__floatingTOCBoundContent.removeEventListener(
+          "click",
+          onTocContentClick,
+          { capture: true }
+        );
+        navWindow.__floatingTOCBoundContent = null;
+      }
       const tocContent = document.getElementById("floating-toc-content");
       if (tocContent) {
-        tocContent.addEventListener("click", (e) => {
-          const target = e.target as Element | null;
-          const anchor = target?.closest('a[href^="#"]');
-          if (anchor) {
-            window.tocInternalNavigation = true;
-          }
-        }, { capture: true });
+        tocContent.addEventListener("click", onTocContentClick, { capture: true });
+        navWindow.__floatingTOCBoundContent = tocContent;
       }
 
-      // 设置自动关闭
-      setupAutoClose();
+      bindGlobalListeners();
     } catch (error) {
       console.error("Failed to load TOCManager:", error);
     }
   }
 
   // 初始化
-  initFloatingTOC();
+  bindGlobalListeners();
+  void initFloatingTOC();
 
-  // 导航结算后先关闭面板，再按新 DOM 重新初始化；脚本重复求值时先解绑上一次句柄
+  // 导航开始即关闭面板；导航结算后按新 DOM 重新初始化。脚本重复求值时先解绑旧句柄
+  navWindow.__floatingTOCStartUnbind?.();
   navWindow.__floatingTOCNavUnbind?.();
+  navWindow.__floatingTOCStartUnbind = onNav("start", closeTOC);
   navWindow.__floatingTOCNavUnbind = onNav("ready", () => {
     closeTOC();
-    setTimeout(initFloatingTOC, 100);
+    scheduleInit(100);
   });
-
-  // 监听页面切换事件
-  if (typeof window !== "undefined" && !window.floatingTOCListenersInitialized) {
-    window.floatingTOCListenersInitialized = true;
-
-    // 浏览器导航事件
-    window.addEventListener("popstate", () => {
-      setTimeout(initFloatingTOC, 200);
-    });
-
-    // 监听布局模式切换（通过自定义事件）
-    window.addEventListener('layoutChange', () => {
-      updateFloatingTOCVisibility();
-    });
-
-    // 密码解密后重新初始化 TOC
-    document.addEventListener("password:decrypted", () => {
-      setTimeout(initFloatingTOC, 200);
-    });
-
-    // 监听窗口大小变化
-    let resizeTimeout: ReturnType<typeof setTimeout>;
-    window.addEventListener('resize', () => {
-      clearTimeout(resizeTimeout);
-      resizeTimeout = setTimeout(() => {
-        updateFloatingTOCVisibility();
-      }, 300);
-    });
-  }
 </script>

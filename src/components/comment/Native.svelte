@@ -16,13 +16,14 @@ interface Viewer {
 interface Props {
 	target: string;
 	initial: CommentListResult;
+	initialLoaded?: boolean;
 }
 
-let { target, initial }: Props = $props();
+let { target, initial, initialLoaded = false }: Props = $props();
 
 type ApiError = Error & { needVerify?: boolean };
 
-// 首屏种子只用于无脚本场景；挂载后立即按登录态重取，SSR 里不能烘登录态（全页缓存 180s）
+// SSR 首屏成功时直接复用（避免水合后重复请求），失败或未下发时才在挂载后拉取
 // svelte-ignore state_referenced_locally
 let items = $state<PublicComment[]>(initial.items ?? []);
 // svelte-ignore state_referenced_locally
@@ -170,7 +171,7 @@ function startReply(id: string) {
 
 onMount(() => {
 	loginHref = `/login/?next=${encodeURIComponent(window.location.pathname + window.location.search)}`;
-	void loadPage(page);
+	if (!initialLoaded) void loadPage(page);
 });
 </script>
 

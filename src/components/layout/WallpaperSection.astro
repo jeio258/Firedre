@@ -4,7 +4,6 @@ import ScrollDownIndicator from "@/components/controls/ScrollDownIndicator.astro
 import BackgroundPlayer from "@/components/features/BackgroundPlayer.astro";
 import BannerHomeTextOverlay from "@/components/layout/BannerHomeTextOverlay.astro";
 import BannerPostMetaOverlay from "@/components/layout/BannerPostMetaOverlay.astro";
-import { backgroundWallpaper } from "@/config";
 import { getWallpaperConfig } from "@shared/config/runtime";
 import type {
 	BannerPostMeta,
@@ -32,7 +31,8 @@ const bgPlayerMode = (wallpaperConfig.common?.playerMode || "order") as "order" 
 
 const bgOverlayOpacity = wallpaperConfig.overlay?.opacity ?? 0.8;
 const bgOverlayBlur = wallpaperConfig.overlay?.blur ?? 0;
-const bgOverlayZIndex = backgroundWallpaper.overlay?.zIndex ?? 0;---
+const bgOverlayZIndex = wallpaperConfig.overlay?.zIndex ?? 0;
+---
 
 {(state.isWallpaperSwitchable || state.isBannerMode || state.isFullscreenMode || state.isOverlayMode) && (
 <div id="wallpaper-wrapper" class="absolute z-10 w-full overflow-hidden" style={`--overlay-opacity: ${bgOverlayOpacity}; --overlay-z-index: ${bgOverlayZIndex}; --overlay-blur: ${bgOverlayBlur}px;`}>
@@ -57,7 +57,7 @@ const bgOverlayZIndex = backgroundWallpaper.overlay?.zIndex ?? 0;---
                         alt="Mobile background image of the blog"
                         class="object-cover h-full w-full"
                         src={src}
-                        position={backgroundWallpaper.banner?.position}
+                        position={wallpaperConfig.banner?.position}
                         width={828}
                         widths={[640, 828]}
                         sizes="100vw"
@@ -72,7 +72,7 @@ const bgOverlayZIndex = backgroundWallpaper.overlay?.zIndex ?? 0;---
                             alt="Mobile background image of the blog"
                             class="object-cover h-full w-full"
                             src={src}
-                            position={backgroundWallpaper.banner?.position}
+                            position={wallpaperConfig.banner?.position}
                             width={828}
                             widths={[640, 828]}
                             sizes="100vw"
@@ -91,7 +91,7 @@ const bgOverlayZIndex = backgroundWallpaper.overlay?.zIndex ?? 0;---
                         alt="Desktop background image of the blog"
                         class="object-cover h-full"
                         src={src}
-                        position={backgroundWallpaper.banner?.position}
+                        position={wallpaperConfig.banner?.position}
                         width={1920}
                         widths={[1280, 1920]}
                         sizes="100vw"
@@ -106,7 +106,7 @@ const bgOverlayZIndex = backgroundWallpaper.overlay?.zIndex ?? 0;---
                         alt="Desktop background image of the blog"
                         class="object-cover h-full"
                         src={src}
-                        position={backgroundWallpaper.banner?.position}
+                        position={wallpaperConfig.banner?.position}
                         width={1920}
                         widths={[1280, 1920]}
                         sizes="100vw"
@@ -124,7 +124,7 @@ const bgOverlayZIndex = backgroundWallpaper.overlay?.zIndex ?? 0;---
                         alt="Mobile background image of the blog"
                         class="object-cover h-full w-full"
                         src={backgroundImages.mobile[0]}
-                        position={backgroundWallpaper.banner?.position}
+                        position={wallpaperConfig.banner?.position}
                         width={828}
                         widths={[640, 828]}
                         sizes="100vw"
@@ -140,7 +140,7 @@ const bgOverlayZIndex = backgroundWallpaper.overlay?.zIndex ?? 0;---
                         alt="Desktop background image of the blog"
                         class="object-cover h-full"
                         src={backgroundImages.desktop[0]}
-                        position={backgroundWallpaper.banner?.position}
+                        position={wallpaperConfig.banner?.position}
                         width={1920}
                         widths={[1280, 1920]}
                         sizes="100vw"
@@ -163,7 +163,7 @@ const bgOverlayZIndex = backgroundWallpaper.overlay?.zIndex ?? 0;---
                         alt="Mobile background image of the blog"
                         class="object-cover h-full w-full"
                         src={backgroundImages.mobile[0]}
-                        position={backgroundWallpaper.banner?.position}
+                        position={wallpaperConfig.banner?.position}
                         width={828}
                         widths={[640, 828]}
                         sizes="100vw"
@@ -180,7 +180,7 @@ const bgOverlayZIndex = backgroundWallpaper.overlay?.zIndex ?? 0;---
                         alt="Desktop background image of the blog"
                         class="object-cover h-full"
                         src={backgroundImages.desktop[0]}
-                        position={backgroundWallpaper.banner?.position}
+                        position={wallpaperConfig.banner?.position}
                         width={1920}
                         widths={[1280, 1920]}
                         sizes="100vw"
@@ -198,7 +198,7 @@ const bgOverlayZIndex = backgroundWallpaper.overlay?.zIndex ?? 0;---
                         alt="Mobile background image of the blog"
                         class="object-cover h-full w-full"
                         src={backgroundImages.mobile[0]}
-                        position={backgroundWallpaper.banner?.position}
+                        position={wallpaperConfig.banner?.position}
                         width={828}
                         widths={[640, 828]}
                         sizes="100vw"
@@ -214,7 +214,7 @@ const bgOverlayZIndex = backgroundWallpaper.overlay?.zIndex ?? 0;---
                         alt="Desktop background image of the blog"
                         class="object-cover h-full"
                         src={backgroundImages.desktop[0]}
-                        position={backgroundWallpaper.banner?.position}
+                        position={wallpaperConfig.banner?.position}
                         width={1920}
                         widths={[1280, 1920]}
                         sizes="100vw"

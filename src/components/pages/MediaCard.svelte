@@ -55,9 +55,19 @@ function handleLoad(e: Event) {
 
 function handleError(e: Event) {
 	const img = e.currentTarget as HTMLImageElement;
-	const current = img.src;
-	markCoverFailed(current, failedCoversKey);
-	const idx = coverSrcs.indexOf(current);
+	// img.src 会被浏览器解析为绝对 URL，而 coverSrcs 常为相对路径：优先取原始属性
+	const rawSrc = img.getAttribute("src") || "";
+	let idx = coverSrcs.indexOf(rawSrc);
+	if (idx < 0) {
+		idx = coverSrcs.findIndex((src) => {
+			try {
+				return new URL(src, window.location.origin).href === img.src;
+			} catch {
+				return false;
+			}
+		});
+	}
+	markCoverFailed(idx >= 0 ? coverSrcs[idx] : rawSrc, failedCoversKey);
 	if (idx >= 0 && idx < coverSrcs.length - 1) {
 		img.src = coverSrcs[idx + 1];
 	} else {

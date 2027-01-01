@@ -1,5 +1,4 @@
 ---
-import { Picture } from "astro:assets";
 import * as path from "node:path";
 import {
 	getMusicConfig,
@@ -197,18 +196,16 @@ const logoVariants = await Promise.all(
                                         <Icon name={logoConfig.value || "material-symbols:home-pin-outline"} class="navbar-logo text-[1.75rem] mb-1 mr-2" />
                                     ) : logoIsImage && logoVariants.length > 0 ? (
                                         logoVariants.map((variant) => variant.image ? (
-                                            <Picture
-                                                src={variant.image}
+                                            <img
+                                                src={variant.image.src}
                                                 alt={logoAlt}
                                                 class={variant.class}
                                                 data-logo-theme={variant.theme}
-                                                formats={getImageFormats()}
-                                                fallbackFormat={getFallbackFormat()}
-                                                widths={[28, 56]}
+                                                width="28"
+                                                height="28"
                                                 loading="eager"
                                                 fetchpriority="high"
-                                            />
-                                        ) : (
+                                            />                                        ) : (
                                             <img src={variant.src} alt={logoAlt} class={variant.class} data-logo-theme={variant.theme} fetchpriority="high" />
                                         ))
                                     ) : (

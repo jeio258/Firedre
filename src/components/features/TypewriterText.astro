@@ -1,6 +1,7 @@
 ---
 export interface Props {
 	text: string | string[];
+	typewriter?: boolean;
 	speed?: number;
 	deleteSpeed?: number;
 	pauseTime?: number;
@@ -14,15 +15,21 @@ const {
 	pauseTime = 2000,
 	class: className = "",
 } = Astro.props;
+// 未显式开启打字机（未给速度参数且未传 typewriter）时不输出调速 data，保留多条文本随机分支
+const typewriterEnabled =
+	Astro.props.typewriter ??
+	(Astro.props.speed !== undefined ||
+		Astro.props.deleteSpeed !== undefined ||
+		Astro.props.pauseTime !== undefined);
 const textData = Array.isArray(text) ? JSON.stringify(text) : text;
 ---
 
 <span
   class={`typewriter ${className}`}
   data-text={textData}
-  data-speed={speed}
-  data-delete-speed={deleteSpeed}
-  data-pause-time={pauseTime}></span>
+  data-speed={typewriterEnabled ? speed : undefined}
+  data-delete-speed={typewriterEnabled ? deleteSpeed : undefined}
+  data-pause-time={typewriterEnabled ? pauseTime : undefined}></span>
 
 <script>
   import { onNav } from "@/lib/nav-events";
@@ -37,6 +44,7 @@ const textData = Array.isArray(text) ? JSON.stringify(text) : text;
     private currentIndex: number = 0;
     private isDeleting: boolean = false;
     private timeoutId: number | null = null;
+    private destroyed: boolean = false;
 
     constructor(element: HTMLElement) {
       this.element = element;
@@ -85,6 +93,7 @@ const textData = Array.isArray(text) ? JSON.stringify(text) : text;
     }
 
     private type() {
+      if (this.destroyed || !this.element.isConnected) return;
       const currentText = this.getCurrentText();
       const segments = this.segmentText(currentText);
 
@@ -130,8 +139,10 @@ const textData = Array.isArray(text) ? JSON.stringify(text) : text;
     }
 
     public destroy() {
-      if (this.timeoutId) {
+      this.destroyed = true;
+      if (this.timeoutId !== null) {
         clearTimeout(this.timeoutId);
+        this.timeoutId = null;
       }
     }
 
@@ -154,24 +165,52 @@ const textData = Array.isArray(text) ? JSON.stringify(text) : text;
     });
   }
 
+  const twWindow = window as Window & {
+    __typewriterDelayTimer?: number;
+    __typewriterUnbindNav?: () => void;
+    __typewriterUnbindStart?: () => void;
+  };
+
+  function destroyAllTypewriters() {
+    document.querySelectorAll(".typewriter").forEach((element) => {
+      const el = element as HTMLElement & { __typewriterInstance?: TypewriterEffect };
+      el.__typewriterInstance?.destroy();
+      delete el.__typewriterInstance;
+    });
+  }
+
   function runInitWithDelay() {
+    if (twWindow.__typewriterDelayTimer !== undefined) {
+      clearTimeout(twWindow.__typewriterDelayTimer);
+    }
     initTypewriterElements();
 
-    setTimeout(initTypewriterElements, 220);
+    twWindow.__typewriterDelayTimer = window.setTimeout(() => {
+      twWindow.__typewriterDelayTimer = undefined;
+      initTypewriterElements();
+    }, 220);
+  }
+
+  function onNavStartCleanup() {
+    if (twWindow.__typewriterDelayTimer !== undefined) {
+      clearTimeout(twWindow.__typewriterDelayTimer);
+      twWindow.__typewriterDelayTimer = undefined;
+    }
+    destroyAllTypewriters();
   }
 
   // 导航结算后重新初始化打字机；脚本重复求值时先解绑旧句柄，订阅不叠加
-  let unbindNavReady: (() => void) | null = null;
-
   function setupTypewriter() {
-    unbindNavReady?.();
-    unbindNavReady = onNav("ready", runInitWithDelay);
+    twWindow.__typewriterUnbindNav?.();
+    twWindow.__typewriterUnbindStart?.();
+    twWindow.__typewriterUnbindNav = onNav("ready", runInitWithDelay);
+    twWindow.__typewriterUnbindStart = onNav("start", onNavStartCleanup);
 
     if (window.__typewriterTextInit) return;
     window.__typewriterTextInit = true;
 
     if (document.readyState === "loading") {
-      document.addEventListener("DOMContentLoaded", runInitWithDelay);
+      document.addEventListener("DOMContentLoaded", runInitWithDelay, { once: true });
     } else {
       runInitWithDelay();
     }

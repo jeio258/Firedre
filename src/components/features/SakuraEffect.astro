@@ -476,11 +476,19 @@
 
 		const fireflySettings = (window as unknown as { __FIREFLY_SETTINGS__?: { effects?: Record<string, unknown> } }).__FIREFLY_SETTINGS__;
 		const settingsSakura = fireflySettings?.effects?.sakura as boolean | undefined;
-		const storedEnabled = localStorage.getItem("sakuraEnabled");
+		let storedEnabled: string | null = null;
+		try {
+			storedEnabled = localStorage.getItem("sakuraEnabled");
+		} catch {
+			// 隐私模式/禁用 storage 时退回后端或默认配置
+		}
+		// 用户显式偏好优先于后台布尔值
 		const isEnabled =
-			typeof settingsSakura === "boolean"
-				? settingsSakura
-				: storedEnabled !== null ? storedEnabled === "true" : sakuraConfig.enable;
+			storedEnabled !== null
+				? storedEnabled === "true"
+				: typeof settingsSakura === "boolean"
+					? settingsSakura
+					: sakuraConfig.enable;
 		const cfg: SakuraConfig = Object.assign({}, sakuraConfig, {
 			enable: isEnabled,
 			...(typeof fireflySettings?.effects?.sakuraNum === "number" ? { sakuraNum: fireflySettings.effects.sakuraNum } : {}),
