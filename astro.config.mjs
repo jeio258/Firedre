@@ -304,6 +304,10 @@ export default defineConfig({
 		svelte(),
 	],
 	vite: {
+		ssr: {
+			// EdgeOne 部署时 node_modules 深链依赖会漏传：把权限链相关包打进 bundle
+			noExternal: ["@casl/ability", "@ucast/mongo2js", "@ucast/core", "@ucast/js", "@ucast/mongo"],
+		},
 		define: {
 			__FIREDRE_VERSION__: JSON.stringify(buildPkg.version),
 			__ASTRO_VERSION__: JSON.stringify(astroVersion),

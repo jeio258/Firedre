@@ -330,6 +330,12 @@ const defaultCache = {
 };
 
 export const caches = { default: defaultCache };
+
+// middleware 等代码直接使用全局 `caches.default`（Cloudflare 运行时提供），
+// Node 环境没有该全局，这里补上同一实现
+if (typeof (globalThis as { caches?: unknown }).caches === "undefined") {
+	(globalThis as { caches?: unknown }).caches = caches;
+}
 export const context = {
 	waitUntil(_p: Promise<unknown>) {},
 	passThroughOnException() {},

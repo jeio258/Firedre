@@ -13,7 +13,7 @@
     "check:config": "node tests/gates/check-config.mjs",
     "check:bless": "node tests/gates/unused-warn-guard.mjs --update",
     "verify": "pnpm check && pnpm type-check:server && pnpm test",
-    "build": "astro build",
+    "build": "astro build && node scripts/eo-postbuild.mjs",
     "preview": "astro preview",
     "astro": "astro",
     "type-check": "astro check",
