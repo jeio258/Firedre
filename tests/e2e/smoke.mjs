@@ -194,25 +194,6 @@ export async function adminCrud(baseArg) {
 		const tag = uniqueTag("QA_LINK");
 		const tagEdited = tag + "_e";
 
-		const msgText = () =>
-			page
-				.locator(".crud-msg")
-				.first()
-				.textContent()
-				.catch(() => "");
-		const waitMsg = async (expect) => {
-			try {
-				await page.waitForFunction(
-					(t) => document.querySelector(".crud-msg")?.textContent?.includes(t),
-					expect,
-					{ timeout: 8000 },
-				);
-				return true;
-			} catch {
-				return false;
-			}
-		};
-
 		const ok = await login(page, base);
 		check("后台登录成功", ok, ok ? "" : "登录失败（本地管理员密码未匹配）");
 

@@ -16,8 +16,21 @@
     "active": false
    }
   ],
-  "toggles": [],
+  "toggles": [
+   {
+    "label": "卡片边框和阴影",
+    "on": false
+   },
+   {
+    "label": "卡片跟随主题色",
+    "on": false
+   }
+  ],
   "resets": [
+   {
+    "disabled": true,
+    "hidden": true
+   },
    {
     "disabled": true,
     "hidden": true
@@ -30,7 +43,7 @@
   "sliders": [
    "0~360:165"
   ],
-  "textLen": 28
+  "textLen": 49
  },
  {
   "label": "tab-外观",
@@ -49,8 +62,21 @@
     "active": false
    }
   ],
-  "toggles": [],
+  "toggles": [
+   {
+    "label": "卡片边框和阴影",
+    "on": false
+   },
+   {
+    "label": "卡片跟随主题色",
+    "on": false
+   }
+  ],
   "resets": [
+   {
+    "disabled": true,
+    "hidden": true
+   },
    {
     "disabled": true,
     "hidden": true
@@ -63,7 +89,7 @@
   "sliders": [
    "0~360:165"
   ],
-  "textLen": 28
+  "textLen": 49
  },
  {
   "label": "tab-壁纸",
@@ -80,12 +106,20 @@
    {
     "text": "特效",
     "active": false
+   },
+   {
+    "text": "壁纸轮播",
+    "active": false
    }
   ],
   "toggles": [
    {
     "label": "首页壁纸标题",
     "on": true
+   },
+   {
+    "label": "壁纸轮播",
+    "on": false
    },
    {
     "label": "水波纹动画",
@@ -107,7 +141,7 @@
    }
   ],
   "sliders": [],
-  "textLen": 56
+  "textLen": 61
  },
  {
   "label": "tab-特效",
@@ -145,10 +179,28 @@
   "label": "开关翻转",
   "flips": [
    {
+    "tab": "外观",
+    "label": "卡片边框和阴影",
+    "from": false,
+    "to": true
+   },
+   {
+    "tab": "外观",
+    "label": "卡片跟随主题色",
+    "from": false,
+    "to": true
+   },
+   {
     "tab": "壁纸",
     "label": "首页壁纸标题",
     "from": true,
     "to": false
+   },
+   {
+    "tab": "壁纸",
+    "label": "壁纸轮播",
+    "from": false,
+    "to": true
    },
    {
     "tab": "壁纸",

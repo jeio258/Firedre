@@ -583,7 +583,7 @@ const ADMIN_OUT = "/tmp/admin-audit.json";
 const ADMIN_PAGES = [
 	["/admin/", "仪表盘"],
 	["/admin/posts/", "文章列表"],
-	["/admin/new/", "新建文章"],
+	["/admin/posts/new/", "新建文章"],
 	["/admin/gallery/", "相册"],
 	["/admin/links/", "友链"],
 	["/admin/notice/", "公告"],
@@ -612,24 +612,27 @@ async function adminSettingsSuite(base) {
 			timeout: 45000,
 		});
 		await page.waitForTimeout(3000);
-		// 打开侧栏设置子菜单
-		const s3 = page.locator(".s3parent");
-		if (await s3.count()) {
-			await s3.first().click();
-			await page.waitForTimeout(800);
-		}
-		const cats = await page.locator(".s3cat").allTextContents();
+		// 设置页顶部直接渲染分类按钮（.catbar/.catbtn），无侧栏子菜单
+		await page.waitForSelector(".catbar .catbtn", { timeout: 15000 });
+		const catLoc = page.locator(".catbar .catbtn");
+		const catCount = await catLoc.count();
+		const cats = await catLoc.allTextContents();
 		console.log("分类标签:", JSON.stringify(cats));
+		if (catCount === 0) throw new Error("设置分类为空（.catbar .catbtn 数量为 0）");
 		const groups = {};
-		for (let ci = 0; ci < cats.length; ci++) {
-			const cat = page.locator(".s3cat").nth(ci);
+		let groupTotal = 0;
+		for (let ci = 0; ci < catCount; ci++) {
+			const cat = page.locator(".catbar .catbtn").nth(ci);
 			if (!(await cat.count())) continue;
 			await cat.click();
-			await page.waitForTimeout(1500);
-			const items = await page.locator(".settings-nav .sn").allTextContents();
+			await page.waitForTimeout(800);
+			const cards = await page.locator(".card").count();
+			const items = await page.locator(".card .gkey").allTextContents();
+			groupTotal += cards;
 			groups[cats[ci]] = items;
 			console.log(`【${cats[ci]}】组别(${items.length}):`, items.join(" | "));
 		}
+		if (groupTotal === 0) throw new Error("设置分组为空（.card 数量为 0）");
 		writeFileSync(
 			ADMIN_OUT,
 			JSON.stringify({ suite: "settings", cats, groups }, null, 1),
@@ -1096,9 +1099,9 @@ export async function fullAudit(base) {
 			["/api/posts/x", { method: "DELETE" }, 401, "删除无鉴权"],
 			[
 				"/api/gallery/x",
-				{ method: "POST", body: "{}" },
-				403,
-				"相册写入无鉴权（403）",
+				{ method: "PUT", body: "x" },
+				401,
+				"相册写入无鉴权（401）",
 			],
 			["/api/friends/x", { method: "DELETE" }, 401, "友链删除无鉴权"],
 			["/api/notice", { method: "PUT", body: "x" }, 401, "公告 PUT 无鉴权"],
@@ -1348,30 +1351,39 @@ export async function fullAudit(base) {
 		});
 		try {
 			await login(page, base);
-			for (const r of [
-				"/admin/",
-				"/admin/posts",
-				"/admin/settings",
-				"/admin/gallery",
-				"/admin/friends",
-				"/admin/dynamic",
+			for (const [r, title, sel] of [
+				["/admin/", "仪表盘", ".ui-page"],
+				["/admin/posts", "文章管理", ".ui-head"],
+				["/admin/posts/new/", "新建文章", ".pe-title"],
+				["/admin/settings", "站点设置", ".catbar"],
+				["/admin/gallery", "相册管理", ".ui-page"],
+				["/admin/links", "友链管理", ".ui-page"],
+				["/admin/dynamics", "动态管理", ".ui-page"],
 			]) {
 				const before = errors.length;
 				const resp = await page
 					.goto(base + r, { waitUntil: "domcontentloaded", timeout: 45000 })
 					.catch(() => null);
+				const has = await page
+					.waitForSelector(sel, { timeout: 15000 })
+					.then(() => true)
+					.catch(() => false);
 				await page.waitForTimeout(900);
-				const has = await page.evaluate(
-					() =>
-						!!document.querySelector("main, #admin-app, .admin-shell, body"),
-				);
+				const meta = await page.evaluate(() => ({
+					docTitle: document.title,
+					crumb: document.querySelector(".crumb-page")?.textContent?.trim() || "",
+				}));
 				const errs = errors
 					.slice(before)
 					.filter((e) => !/i-meto|Failed to fetch|net::ERR|favicon/i.test(e));
 				R(
 					`后台 ${r}`,
-					(resp?.status() ?? 0) < 400 && has && errs.length === 0,
-					`status=${resp?.status()} 错误=${errs.length}`,
+					(resp?.status() ?? 0) < 400 &&
+						has &&
+						meta.docTitle.includes(title) &&
+						meta.crumb === title &&
+						errs.length === 0,
+					`status=${resp?.status()} 标题=${meta.docTitle} 选择器=${sel}(${has}) 错误=${errs.length}`,
 				);
 			}
 		} catch (e) {

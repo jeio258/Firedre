@@ -10,7 +10,6 @@ src/components/widget/SiteStats.astro  siteConfig.siteStartDate
 src/layouts/Layout.astro  backgroundWallpaper.mode
 src/layouts/Layout.astro  musicPlayerConfig.showInNavbar
 src/layouts/Layout.astro  musicPlayerConfig.showInSidebar
-src/layouts/Layout.astro  profileConfig.avatar
 src/layouts/Layout.astro  profileConfig.name
 src/layouts/Layout.astro  siteConfig.categoryStyle
 src/layouts/Layout.astro  siteConfig.keywords
@@ -32,7 +31,6 @@ src/pages/sponsor.astro  sponsorConfig.title
 src/pages/sponsor.astro  sponsorConfig.usage
 src/scripts/markdown-enhancer.ts  mermaidConfig.darkTheme
 src/scripts/markdown-enhancer.ts  mermaidConfig.lightTheme
-src/utils/banner-visibility-utils.ts  backgroundWallpaper.mode
 src/utils/banner-visibility-utils.ts  displaySettingsConfig.bannerCarouselSwitchable
 src/utils/banner-visibility-utils.ts  displaySettingsConfig.gradientSwitchable
 src/utils/banner-visibility-utils.ts  displaySettingsConfig.wallpaperModeSwitchable

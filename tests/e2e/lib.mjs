@@ -163,10 +163,17 @@ export function readSettingGroup(key) {
 export function injectSettingGroup(key, jsonValue) {
 	const original = readSettingGroup(key);
 	const esc = (v) => v.replace(/'/g, "''");
+	const bumpVersion = () =>
+		d1(
+			`UPDATE site_settings SET value='${Date.now()}' WHERE key='__firedre_settings_version'`,
+		);
 	d1(`UPDATE site_settings SET value='${esc(jsonValue)}' WHERE key='${key}'`);
+	bumpVersion();
+	Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 3100);
 	return () => {
 		if (original === null) return;
 		d1(`UPDATE site_settings SET value='${esc(original)}' WHERE key='${key}'`);
+		bumpVersion();
 	};
 }
 
