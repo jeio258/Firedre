@@ -12,6 +12,19 @@ const MAX_REDIRECTS = 3;
 // 一张慢图能把队列拖到 LCP 数秒），6s 后快速 502 让前端 CoverImage 兜底换图
 const UPSTREAM_TIMEOUT_MS = 6_000;
 
+const BITMAP_MIME_TYPES = new Set([
+	"image/jpeg",
+	"image/png",
+	"image/webp",
+	"image/avif",
+	"image/gif",
+]);
+
+function applyImageSecurityHeaders(headers: Headers): void {
+	headers.set("X-Content-Type-Options", "nosniff");
+	headers.set("Content-Security-Policy", "sandbox");
+}
+
 // 远程封面同源代理：按宽度请求 Cloudflare 图像缩放；缩放不可用时透传原图，失败时 302 回退原图
 export const GET: APIRoute = async ({ request }) => {
 	const url = new URL(request.url);
@@ -52,23 +65,24 @@ export const GET: APIRoute = async ({ request }) => {
 	);
 
 	// 安全：上游失败/非图片时不 302 回退到用户可控 URL（开放重定向/钓鱼面），
-	// 改返回固定内容的中性灰占位 SVG——壁纸等无前端兜底的消费点不再空白；
-	// CoverImage 的 apiUrls 换源重试依赖 img error 触发，随机封面（image==="api"）模式下
-	// 该路径会被占位短路，属已接受的取舍（备用 API 直连慢网下同样可能挂）
-	const PLACEHOLDER_SVG =
-		'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 9">' +
-		'<rect width="16" height="9" fill="#d4d4d8"/>' +
-		'<path d="M0 9 L5.5 3.5 L8.5 6.5 L11 4.5 L16 9 Z" fill="#c4c6cb"/>' +
-		"</svg>";
+	// 改返回固定内容的中性灰占位位图——壁纸等无前端兜底的消费点不再空白；
+	// 非位图白名单（含 SVG）与上游失败同样回占位图，不在同源下投递 SVG。
+	// 固定 1x1 位图占位（不再回 SVG），同样带 nosniff + sandbox
+	const placeholderBytes = Uint8Array.from(
+		atob(
+			"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+		),
+		(char) => char.charCodeAt(0),
+	);
 	// 短 TTL：占位是暂态，图床恢复后几分钟内自愈；不写 caches.default（仅成功路径 put）
-	const placeholderResponse = () =>
-		new Response(PLACEHOLDER_SVG, {
-			status: 200,
-			headers: {
-				"content-type": "image/svg+xml",
-				"cache-control": "public, max-age=300, stale-while-revalidate=3600",
-			},
+	const placeholderResponse = () => {
+		const headers = new Headers({
+			"content-type": "image/png",
+			"cache-control": "public, max-age=300, stale-while-revalidate=3600",
 		});
+		applyImageSecurityHeaders(headers);
+		return new Response(placeholderBytes, { status: 200, headers });
+	};
 
 	// 项目全局类型中 caches.default 仅声明 match/put
 	type ProxyCache = {
@@ -80,13 +94,20 @@ export const GET: APIRoute = async ({ request }) => {
 		cache = (globalThis as unknown as { caches: { default: ProxyCache } })
 			.caches.default;
 		const cached = await cache.match(cacheKey);
-		if (cached) {
+		const cachedMime = (cached?.headers.get("content-type") || "")
+			.split(";")[0]
+			.trim()
+			.toLowerCase();
+		if (cached && BITMAP_MIME_TYPES.has(cachedMime)) {
 			// cache.match 返回的 Response headers 不可变，外层 middleware 需要追加安全头，需重建
+			const headers = new Headers(cached.headers);
+			applyImageSecurityHeaders(headers);
 			return new Response(cached.body, {
 				status: cached.status,
-				headers: cached.headers,
+				headers,
 			});
 		}
+		if (cached?.body) await cached.body.cancel().catch(() => {});
 	} catch {
 		cache = null;
 	}
@@ -125,22 +146,28 @@ export const GET: APIRoute = async ({ request }) => {
 						break;
 					}
 					const location = res.headers.get("location");
+					res.body?.cancel().catch(() => {});
 					if (!location) break;
 					const next = resolveSafeRedirect(current, location);
 					if (!next) break; // 目标不安全或非 https → 不跟随
 					current = next;
 				}
 				if (!upstream) return placeholderResponse();
-				const contentType = upstream.headers.get("content-type") || "";
+				const contentType = (upstream.headers.get("content-type") || "")
+					.split(";")[0]
+					.trim()
+					.toLowerCase();
 				if (
 					!upstream.ok ||
 					!upstream.body ||
-					!contentType.startsWith("image/")
+					!BITMAP_MIME_TYPES.has(contentType)
 				) {
+					upstream.body?.cancel().catch(() => {});
 					return placeholderResponse();
 				}
 				const headers = new Headers();
 				headers.set("content-type", contentType);
+				applyImageSecurityHeaders(headers);
 				// 浏览器 1h、边缘 1 天：随机壁纸需要保留换图节奏，不能按天粘住；
 				// 过期后 stale-while-revalidate 先回旧图、后台再验证，避免首屏无图
 				headers.set(

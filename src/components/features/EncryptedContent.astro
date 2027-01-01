@@ -84,6 +84,17 @@ const labels = {
   var encryptedData = container.getAttribute('data-encrypted');
   var slug = container.getAttribute('data-slug');
   var cacheKey = 'pw:' + slug;
+  // 密码仅保存在当前页面实例内存中，不落 sessionStorage（避免明文持久化）
+  var activePassword = '';
+
+  function clearLegacyStoredPassword() {
+    try {
+      sessionStorage.removeItem(cacheKey);
+    } catch (_) {
+      // 隐私模式/禁用 storage 时忽略
+    }
+  }
+  clearLegacyStoredPassword();
 
   var ui = document.getElementById('password-ui');
   var form = document.getElementById('password-form');
@@ -120,10 +131,9 @@ const labels = {
     }
   }
 
-  function showContent(html) {
+  function showContent(html, pwd) {
 
     contentEl.innerHTML = html;
-    var pwd = sessionStorage.getItem(cacheKey) || '';
     if (pwd) {
       appendAccessPassword(contentEl.querySelectorAll('img[src*="/api/gallery-files/"]'), 'src', pwd);
       appendAccessPassword(contentEl.querySelectorAll('video[src*="/api/gallery-files/"]'), 'src', pwd);
@@ -134,17 +144,7 @@ const labels = {
     }
     contentEl.classList.remove('hidden');
     ui.classList.add('hidden');
-    // innerHTML 注入的 script 是惰性的，需重建才会执行
-    var scripts = contentEl.querySelectorAll('script');
-    for (var i = 0; i < scripts.length; i++) {
-      var old = scripts[i];
-      var ns = document.createElement('script');
-      for (var j = 0; j < old.attributes.length; j++) {
-        ns.setAttribute(old.attributes[j].name, old.attributes[j].value);
-      }
-      ns.textContent = old.textContent;
-      old.parentNode.replaceChild(ns, old);
-    }
+    // 不重建/执行解密正文里的 script，避免注入脚本执行
 
     setTimeout(function() {
       document.dispatchEvent(new CustomEvent('password:decrypted'));
@@ -223,20 +223,11 @@ const labels = {
     if (!pwd) return;
     hideError();
     decrypt(pwd).then(function(html) {
-      sessionStorage.setItem(cacheKey, pwd);
-      showContent(html);
+      activePassword = pwd;
+      showContent(html, activePassword);
     }).catch(function() {
       showError();
     });
   });
-
-  var cached = sessionStorage.getItem(cacheKey);
-  if (cached) {
-    decrypt(cached).then(function(html) {
-      showContent(html);
-    }).catch(function() {
-      sessionStorage.removeItem(cacheKey);
-    });
-  }
 })();
 </script>

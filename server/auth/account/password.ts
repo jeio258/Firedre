@@ -10,6 +10,7 @@ import {
 	createSessionToken,
 	getAuthUser,
 	hashPassword,
+	reissueUserSessionCookie,
 	verifyPassword,
 } from "../userSession";
 import {
@@ -94,7 +95,7 @@ export async function resetPasswordAccount(input: {
 	};
 }
 
-/** 修改密码（需当前密码；无状态会话无法吊销旧 cookie，改密后其余设备最迟 30 天自然过期） */
+/** 修改密码（需当前密码；改密后旧密码指纹立即失效，当前会话 Cookie 重签保持登录） */
 export async function changePassword(input: {
 	db: D1Database;
 	env: AccountEnv;
@@ -140,5 +141,9 @@ export async function changePassword(input: {
 		.bind(await hashPassword(next), me.id)
 		.run();
 
-	return { noStore: true, body: { ok: true, message: "密码已更新" } };
+	return {
+		noStore: true,
+		body: { ok: true, message: "密码已更新" },
+		cookie: await reissueUserSessionCookie(me.id, me.role, env, request),
+	};
 }

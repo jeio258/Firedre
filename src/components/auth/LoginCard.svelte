@@ -46,9 +46,18 @@ const inputClass =
 
 /** 站内跳转校验（防 open redirect） */
 function safeNext(value: string): string {
-	if (!value) return "";
-	if (!value.startsWith("/") || value.startsWith("//")) return "";
-	return value;
+	if (!value?.startsWith("/") || value.startsWith("//")) return "";
+	if (value.includes("\\")) return "";
+	try {
+		const origin = window.location.origin;
+		const parsed = new URL(value, origin);
+		if (parsed.origin !== origin) return "";
+		const target = `${parsed.pathname}${parsed.search}${parsed.hash}`;
+		if (!target.startsWith("/") || target.startsWith("//")) return "";
+		return target;
+	} catch {
+		return "";
+	}
 }
 
 onMount(() => {

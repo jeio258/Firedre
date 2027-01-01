@@ -2,12 +2,11 @@ import { collectAdminStats } from "@server/admin/stats";
 import { verifyAdminRequest } from "@server/auth/adminSession";
 import { validatePassword } from "@server/auth/register";
 import {
-	buildUserSessionCookie,
-	createSessionToken,
 	getAuthUser,
 	hashPassword,
-	sessionMaxAge,
+	reissueUserSessionCookie,
 } from "@server/auth/userSession";
+import { withRateLimit } from "@server/utils/rateLimiter";
 import type { APIRoute } from "astro";
 import {
 	cfEnv,
@@ -39,42 +38,52 @@ function jsonWithHeaders(
 export const POST: APIRoute = async ({ params, request }) => {
 	const segments = pathSegments(params);
 	const action = segments[0] || "";
-	const secure = new URL(request.url).protocol === "https:";
 
 	try {
-		if (action === "users") {
-			const sub = segments[1] || "";
-			if (sub !== "password") return json({ message: "未知操作" }, 400);
+		return await withRateLimit(
+			cfEnv,
+			request,
+			{
+				windowMs: 60_000,
+				maxRequests: 30,
+				scope: "admin-write",
+				failOpen: false,
+			},
+			async () => {
+				if (action === "users") {
+					const sub = segments[1] || "";
+					if (sub !== "password") return json({ message: "未知操作" }, 400);
 
-			const me = await getAuthUser(request, cfEnv);
-			if (!me || me.role !== "admin") return unauthorized();
+					const me = await getAuthUser(request, cfEnv);
+					if (!me || me.role !== "admin") return unauthorized();
 
-			const body = (await request.json().catch(() => ({}))) as {
-				password?: string;
-			};
-			const newPassword = String(body.password || "");
-			const pwErr = validatePassword(newPassword);
-			if (pwErr) return json({ message: pwErr }, 400);
+					const body = (await request.json().catch(() => ({}))) as {
+						password?: string;
+					};
+					const newPassword = String(body.password || "");
+					const pwErr = validatePassword(newPassword);
+					if (pwErr) return json({ message: pwErr }, 400);
 
-			await cfEnv.DB.prepare(
-				"UPDATE users SET password = ?, updated_at = datetime('now') WHERE id = ?",
-			)
-				.bind(await hashPassword(newPassword), me.id)
-				.run();
+					await cfEnv.DB.prepare(
+						"UPDATE users SET password = ?, updated_at = datetime('now') WHERE id = ?",
+					)
+						.bind(await hashPassword(newPassword), me.id)
+						.run();
 
-			// 会话 token 携带密码指纹，改密后旧 token 立即失效；此处重签避免把自己踢下线
-			const token = await createSessionToken(me.id, me.role, cfEnv);
-			return jsonWithHeaders({ ok: true }, 200, {
-				"Set-Cookie": buildUserSessionCookie(
-					token,
-					secure,
-					true,
-					sessionMaxAge(me.role),
-				),
-			});
-		}
+					// 会话 token 携带密码指纹，改密后重签当前会话避免把自己踢下线
+					return jsonWithHeaders({ ok: true }, 200, {
+						"Set-Cookie": await reissueUserSessionCookie(
+							me.id,
+							me.role,
+							cfEnv,
+							request,
+						),
+					});
+				}
 
-		return json({ message: "Not found" }, 404);
+				return json({ message: "Not found" }, 404);
+			},
+		);
 	} catch (error) {
 		return serverError(error);
 	}
