@@ -42,11 +42,17 @@ function parseSimpleYaml(yaml: string): Record<string, unknown> {
 	return result;
 }
 
-function unquote(value: string) {
-	if (
-		(value.startsWith('"') && value.endsWith('"')) ||
-		(value.startsWith("'") && value.endsWith("'"))
-	) {
+function unquote(value: string): string {
+	if (value.startsWith('"') && value.endsWith('"') && value.length >= 2) {
+		try {
+			const parsed: unknown = JSON.parse(value);
+			if (typeof parsed === "string") return parsed;
+		} catch {
+			// 非合法 JSON 转义时按旧纯文本引号语义回退
+		}
+		return value.slice(1, -1);
+	}
+	if (value.startsWith("'") && value.endsWith("'") && value.length >= 2) {
 		return value.slice(1, -1);
 	}
 	return value;
@@ -55,6 +61,13 @@ function unquote(value: string) {
 type YamlScalar = string | number | boolean | YamlScalar[];
 
 function parseScalar(value: string): YamlScalar {
+	// 带引号的 YAML 标量始终是字符串，不能被二次解析成布尔/数字/内联数组
+	if (
+		(value.startsWith('"') && value.endsWith('"')) ||
+		(value.startsWith("'") && value.endsWith("'"))
+	) {
+		return unquote(value);
+	}
 	const unquoted = unquote(value);
 	if (unquoted === "true") return true;
 	if (unquoted === "false") return false;
@@ -78,9 +91,7 @@ function parseScalar(value: string): YamlScalar {
  * 读取端统一走这里，因此存量内容无需批量改写。
  */
 /** 统一列表字段为数组（tags / categories）；其余键按原样保留 */
-export function canonicalizeFrontmatter(
-	fm: PostFrontmatter,
-): PostFrontmatter {
+export function canonicalizeFrontmatter(fm: PostFrontmatter): PostFrontmatter {
 	const out: PostFrontmatter = { ...fm };
 	delete out.category;
 	const categories = normalizeCategories(fm.categories ?? fm.category);
@@ -176,19 +187,33 @@ export function isPublished(fm: PostFrontmatter) {
 	return true;
 }
 
+function serializeYamlScalar(value: unknown): string {
+	if (typeof value !== "string") return String(value);
+	// 换行、反斜杠、引号、冒号、井号、首尾空白或 YAML 特殊起始字符均用 JSON 双引号转义，
+	// 保证换行不会拆行、反斜杠不会被吞，且 parseSimpleYaml 可精确还原。
+	if (
+		value === "" ||
+		/[\r\n\\"'#]/.test(value) ||
+		value.includes(": ") ||
+		value.endsWith(":") ||
+		value.trim() !== value ||
+		/^[-?,[\]{}&*!|>'"%@`]/.test(value)
+	) {
+		return JSON.stringify(value);
+	}
+	return value;
+}
+
 export function serializeFrontmatter(fm: PostFrontmatter, content: string) {
 	const lines = ["---"];
 	for (const [key, value] of Object.entries(fm)) {
 		if (value === undefined || value === null) continue;
 		if (Array.isArray(value)) {
 			lines.push(`${key}:`);
-			for (const item of value) lines.push(`  - ${item}`);
+			for (const item of value) lines.push(`  - ${serializeYamlScalar(item)}`);
 			continue;
 		}
-		// 仅在会破坏 YAML 纯量时才加引号：开头特殊字符、`冒号+空格`、`空格+井号`、结尾冒号
-		if (typeof value === "string" && /^[-?:,\[\]{}#&*!|>'"%@`]|: | #|:$/.test(value))
-			lines.push(`${key}: "${value.replace(/"/g, '\\"')}"`);
-		else lines.push(`${key}: ${value}`);
+		lines.push(`${key}: ${serializeYamlScalar(value)}`);
 	}
 	lines.push("---", "");
 	return `${lines.join("\n")}${content}`;

@@ -264,16 +264,28 @@ export const POST: APIRoute = async ({ params, request }) => {
 			);
 		}
 
-		// ── 修改密码（需当前密码） ──
+		// ── 修改密码（需当前密码，5 次/分钟/IP） ──
 		if (action === "password") {
-			const body = await request.json().catch(() => null);
-			return respond(
-				await changePassword({
-					db: cfEnv.DB,
-					env: accountEnv,
-					request,
-					body,
-				}),
+			return await withRateLimit(
+				cfEnv,
+				request,
+				{
+					windowMs: 60_000,
+					maxRequests: 5,
+					scope: "auth-password",
+					failOpen: false,
+				},
+				async () => {
+					const body = await request.json().catch(() => null);
+					return respond(
+						await changePassword({
+							db: cfEnv.DB,
+							env: accountEnv,
+							request,
+							body,
+						}),
+					);
+				},
 			);
 		}
 

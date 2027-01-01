@@ -16,6 +16,7 @@ import {
 	isSameOriginRequest,
 	originForbiddenResponse,
 } from "@server/auth/userSession";
+import { withRateLimit } from "@server/utils/rateLimiter";
 import type { APIRoute } from "astro";
 import {
 	cfEnv,
@@ -61,52 +62,64 @@ export const POST: APIRoute = async ({ params, request }) => {
 
 	if (!isSameOriginRequest(request)) return originForbiddenResponse();
 
-	try {
-		if (action === "request") {
-			const user = await getAuthUser(request, cfEnv);
-			if (!user) return unauthorized();
-			if (user.role === "admin")
-				return json({ message: "管理员已拥有全部权限" }, 400);
+	return withRateLimit(
+		cfEnv,
+		request,
+		{
+			windowMs: 60_000,
+			maxRequests: 30,
+			scope: "perms-write",
+			failOpen: false,
+		},
+		async () => {
+			try {
+				if (action === "request") {
+					const user = await getAuthUser(request, cfEnv);
+					if (!user) return unauthorized();
+					if (user.role === "admin")
+						return json({ message: "管理员已拥有全部权限" }, 400);
 
-			const body = (await request.json().catch(() => null)) as {
-				perm?: string;
-				note?: string;
-			} | null;
-			const perm = String(body?.perm || "");
-			if (!isKnownPerm(perm)) return json({ message: "未知权限点" }, 400);
+					const body = (await request.json().catch(() => null)) as {
+						perm?: string;
+						note?: string;
+					} | null;
+					const perm = String(body?.perm || "");
+					if (!isKnownPerm(perm)) return json({ message: "未知权限点" }, 400);
 
-			const out = await requestPerm(
-				cfEnv.DB,
-				user.id,
-				perm,
-				String(body?.note || ""),
-			);
-			if (!out.ok) return json({ message: out.message }, 400);
-			return json({ ok: true, request: out.request }, 200, "private");
-		}
+					const out = await requestPerm(
+						cfEnv.DB,
+						user.id,
+						perm,
+						String(body?.note || ""),
+					);
+					if (!out.ok) return json({ message: out.message }, 400);
+					return json({ ok: true, request: out.request }, 200, "private");
+				}
 
-		if (action === "revoke") {
-			const actor = await resolveBackendActor(request, cfEnv);
-			if (!actor) return unauthorized();
-			if (!actor.isAdmin) return json({ message: "需要管理员权限" }, 403);
+				if (action === "revoke") {
+					const actor = await resolveBackendActor(request, cfEnv);
+					if (!actor) return unauthorized();
+					if (!actor.isAdmin) return json({ message: "需要管理员权限" }, 403);
 
-			const body = (await request.json().catch(() => null)) as {
-				userId?: string;
-				perm?: string;
-			} | null;
-			const userId = String(body?.userId || "");
-			const perm = String(body?.perm || "");
-			if (!userId) return json({ message: "缺少用户 id" }, 400);
-			if (!isKnownPerm(perm)) return json({ message: "未知权限点" }, 400);
+					const body = (await request.json().catch(() => null)) as {
+						userId?: string;
+						perm?: string;
+					} | null;
+					const userId = String(body?.userId || "");
+					const perm = String(body?.perm || "");
+					if (!userId) return json({ message: "缺少用户 id" }, 400);
+					if (!isKnownPerm(perm)) return json({ message: "未知权限点" }, 400);
 
-			await revokePerm(cfEnv.DB, userId, perm);
-			return json({ ok: true }, 200, "private");
-		}
+					await revokePerm(cfEnv.DB, userId, perm);
+					return json({ ok: true }, 200, "private");
+				}
 
-		return json({ message: "Not found" }, 404);
-	} catch (error) {
-		return serverError(error);
-	}
+				return json({ message: "Not found" }, 404);
+			} catch (error) {
+				return serverError(error);
+			}
+		},
+	);
 };
 
 export const ALL: APIRoute = async () => methodNotAllowed(["GET", "POST"]);

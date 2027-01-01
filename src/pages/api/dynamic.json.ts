@@ -1,5 +1,6 @@
 import { getAllDynamics } from "@server/dynamic/service";
 import { getSettingsVersionCached } from "@server/settings/service";
+import { sha256Hex } from "@server/utils/hash";
 import type { APIRoute } from "astro";
 import { cfEnv, fromServiceError, methodNotAllowed } from "../../lib/api";
 
@@ -40,7 +41,7 @@ export const GET: APIRoute = async ({ request, url }) => {
 			}
 		}
 
-		const etag = `W/"dv-${version}-${body.length}"`;
+		const etag = `W/"dv-${version}-${await sha256Hex(body)}"`;
 		const headers = {
 			"Content-Type": "application/json; charset=utf-8",
 			"Cache-Control": "public, max-age=0, must-revalidate",

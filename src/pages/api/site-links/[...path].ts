@@ -7,6 +7,7 @@ import {
 	listSiteLinks,
 	updateSiteLink,
 } from "@server/siteLinks/service";
+import { withRateLimit } from "@server/utils/rateLimiter";
 import type { APIRoute } from "astro";
 import {
 	badRequest,
@@ -48,33 +49,46 @@ export const GET: APIRoute = async ({ params, request }) => {
 	}
 };
 
-export const POST: APIRoute = withAdmin(async ({ request }) => {
-	const body = await request.json().catch(() => null);
-	if (!body || typeof body !== "object") return badRequest("请求体无效");
-	const link = await createSiteLink(cfEnv, body as never);
-	return json({ ok: true, item: link }, 200, "private");
-});
+const SITE_LINK_RATE_LIMIT = {
+	windowMs: 60_000,
+	maxRequests: 30,
+	scope: "site-links-write",
+	failOpen: false,
+};
 
-export const PUT: APIRoute = withAdmin(async ({ params, request }) => {
-	const segments = pathSegments(params);
-	if (segments.length !== 1) return notFound("路径无效");
-	const id = Number(segments[0]);
-	if (!Number.isInteger(id) || id <= 0) return badRequest("无效的链接ID");
-	const body = await request.json().catch(() => null);
-	if (!body || typeof body !== "object") return badRequest("请求体无效");
-	const link = await updateSiteLink(cfEnv, id, body as never);
-	return json({ ok: true, item: link }, 200, "private");
-});
+export const POST: APIRoute = withAdmin(({ request }) =>
+	withRateLimit(cfEnv, request, SITE_LINK_RATE_LIMIT, async () => {
+		const body = await request.json().catch(() => null);
+		if (!body || typeof body !== "object") return badRequest("请求体无效");
+		const link = await createSiteLink(cfEnv, body as never);
+		return json({ ok: true, item: link }, 200, "private");
+	}),
+);
 
-export const DELETE: APIRoute = withAdmin(async ({ params }) => {
-	const segments = pathSegments(params);
-	if (segments.length !== 1) return notFound("路径无效");
-	const id = Number(segments[0]);
-	if (!Number.isInteger(id) || id <= 0) return badRequest("无效的链接ID");
-	const ok = await deleteSiteLink(cfEnv, id);
-	if (!ok) return notFound("链接不存在");
-	return json({ ok: true }, 200, "private");
-});
+export const PUT: APIRoute = withAdmin(({ params, request }) =>
+	withRateLimit(cfEnv, request, SITE_LINK_RATE_LIMIT, async () => {
+		const segments = pathSegments(params);
+		if (segments.length !== 1) return notFound("路径无效");
+		const id = Number(segments[0]);
+		if (!Number.isInteger(id) || id <= 0) return badRequest("无效的链接ID");
+		const body = await request.json().catch(() => null);
+		if (!body || typeof body !== "object") return badRequest("请求体无效");
+		const link = await updateSiteLink(cfEnv, id, body as never);
+		return json({ ok: true, item: link }, 200, "private");
+	}),
+);
+
+export const DELETE: APIRoute = withAdmin(({ params, request }) =>
+	withRateLimit(cfEnv, request, SITE_LINK_RATE_LIMIT, async () => {
+		const segments = pathSegments(params);
+		if (segments.length !== 1) return notFound("路径无效");
+		const id = Number(segments[0]);
+		if (!Number.isInteger(id) || id <= 0) return badRequest("无效的链接ID");
+		const ok = await deleteSiteLink(cfEnv, id);
+		if (!ok) return notFound("链接不存在");
+		return json({ ok: true }, 200, "private");
+	}),
+);
 
 export const ALL: APIRoute = async () =>
 	methodNotAllowed(["DELETE", "GET", "POST", "PUT"]);

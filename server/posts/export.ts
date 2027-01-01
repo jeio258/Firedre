@@ -1,11 +1,12 @@
-import type { PostFrontmatter } from "../../types/posts";
 import type { CloudflareEnv } from "../../types/env";
+import type { PostFrontmatter } from "../../types/posts";
 import {
 	normalizeCategories,
 	normalizeTags,
 	serializeFrontmatter,
 	splitMarkdown,
 } from "./frontmatter";
+import { resolvePostOwner } from "./ownership";
 
 /** 站点默认时区（与 shared/config/defaults/site.ts 的 timezone 一致） */
 const EXPORT_TZ_OFFSET = "+08:00";
@@ -17,9 +18,12 @@ const EXPORT_TZ_OFFSET = "+08:00";
 function normalizeExportDate(raw: string): string {
 	const value = raw.trim().replace(" ", "T");
 	if (!value) return "";
-	if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return `${value}T00:00:00${EXPORT_TZ_OFFSET}`;
+	if (/^\d{4}-\d{2}-\d{2}$/.test(value))
+		return `${value}T00:00:00${EXPORT_TZ_OFFSET}`;
 	if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(value)) {
-		const withSeconds = /T\d{2}:\d{2}:\d{2}$/.test(value) ? value : `${value}:00`;
+		const withSeconds = /T\d{2}:\d{2}:\d{2}$/.test(value)
+			? value
+			: `${value}:00`;
 		return `${withSeconds}${EXPORT_TZ_OFFSET}`;
 	}
 	return value;
@@ -92,17 +96,21 @@ export async function buildExportMarkdown(
 	const d1Fm = parseFmJson(row.fm_json);
 
 	const categories =
-normalizeCategories(sourceFm.categories ?? d1Fm.categories) ?? [];
+		normalizeCategories(sourceFm.categories ?? d1Fm.categories) ?? [];
 	const tags = normalizeTags(sourceFm.tags ?? d1Fm.tags) ?? [];
 
 	// 导出用通用 frontmatter：只保留跨平台可识别的字段
 	// （Halo / Hexo / Hugo 等按 title + date 校验，published 不是标准键）
 	const title = String(sourceFm.title || d1Fm.title || row.title || "");
 	const dateRaw = String(sourceFm.date || d1Fm.date || row.date || "");
-	const updatedRaw = String(sourceFm.updated || d1Fm.updated || row.updated || "");
+	const updatedRaw = String(
+		sourceFm.updated || d1Fm.updated || row.updated || "",
+	);
 	const cover = String(sourceFm.cover || d1Fm.cover || "");
-const summary = String(sourceFm.summary || d1Fm.summary || "");
-	const password = String(sourceFm.password || d1Fm.password || row.password || "");
+	const summary = String(sourceFm.summary || d1Fm.summary || "");
+	const password = String(
+		sourceFm.password || d1Fm.password || row.password || "",
+	);
 
 	const merged: PostFrontmatter = { title };
 	const dateIso = normalizeExportDate(dateRaw);
@@ -141,14 +149,21 @@ export interface ExportTarget {
  */
 export async function listExportTargets(
 	env: CloudflareEnv,
-	options: { isAdmin: boolean; userId: string },
+	options: { isAdmin: boolean; userId: string; limit?: number },
 ): Promise<ExportTarget[]> {
+	const limit =
+		options.limit !== undefined && Number.isFinite(options.limit)
+			? Math.max(1, Math.floor(options.limit))
+			: undefined;
 	const sql = options.isAdmin
-		? `SELECT slug, title, published, updated_at, author_id FROM posts ORDER BY date DESC`
-		: `SELECT slug, title, published, updated_at, author_id FROM posts WHERE author_id = ? ORDER BY date DESC`;
+		? `SELECT slug, title, published, updated_at, author_id FROM posts ORDER BY date DESC${limit ? " LIMIT ?" : ""}`
+		: `SELECT slug, title, published, updated_at, author_id FROM posts WHERE author_id = ? ORDER BY date DESC${limit ? " LIMIT ?" : ""}`;
 	const stmt = env.DB.prepare(sql);
-	const { results } = options.isAdmin
-		? await stmt.all<ExportTarget>()
-		: await stmt.bind(options.userId).all<ExportTarget>();
-	return results ?? [];
+	const binds: Array<string | number> = [];
+	if (!options.isAdmin) binds.push(options.userId);
+	if (limit) binds.push(limit);
+	const { results } = await stmt.bind(...binds).all<ExportTarget>();
+	return (results ?? []).filter((row) =>
+		resolvePostOwner(row.author_id, options.userId, options.isAdmin),
+	);
 }
