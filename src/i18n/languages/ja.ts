@@ -243,7 +243,7 @@ export const ja: Translation = {
 
 	[Key.paginationPrev]: "前へ",
 	[Key.paginationNext]: "次へ",
-	[Key.paginationPage]: "",
+	[Key.paginationPage]: "ページ",
 	[Key.paginationJump]: "指定ページへ移動",
 
 	[Key.notFound]: "404",
