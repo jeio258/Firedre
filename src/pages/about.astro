@@ -5,7 +5,11 @@ import I18nKey from "@/i18n/i18nKey";
 import { i18n } from "@/i18n/translation";
 import MainGridLayout from "@/layouts/MainGridLayout.astro";
 import { getAuthorAvatarUrl } from "@/utils/schema-image";
-import { buildProfilePage } from "@/utils/schema-utils";
+import {
+	buildProfilePage,
+	safeJsonLd,
+	toAbsoluteUrl,
+} from "@/utils/schema-utils";
 
 // 运行时站点配置（后台可编辑；静态 config 为兜底）
 
@@ -20,16 +24,19 @@ const avatarUrl = await getAuthorAvatarUrl(
 	getSiteConfig(Astro.locals).site_url,
 	getProfileConfig(Astro.locals).avatar,
 );
+const siteUrl = getSiteConfig(Astro.locals).site_url;
+// 与 HTML 缓存键（仅 pathname）保持一致，canonical/JSON-LD 不携带 query
+const canonicalUrl = toAbsoluteUrl(Astro.url.pathname, siteUrl) ?? siteUrl;
 const jsonLd = buildProfilePage({
-	site: getSiteConfig(Astro.locals).site_url,
+	site: siteUrl,
 	profileConfig: getProfileConfig(Astro.locals),
-	authorUrl: Astro.url.toString(),
+	authorUrl: canonicalUrl,
 	avatarUrl,
 	description: getProfileConfig(Astro.locals).bio,
 });
 ---
 <MainGridLayout title={i18n(I18nKey.about)} description={i18n(I18nKey.about)}>
-    <script is:inline slot="head" type="application/ld+json" set:html={JSON.stringify(jsonLd)} />
+    <script is:inline slot="head" type="application/ld+json" set:html={safeJsonLd(jsonLd)} />
     <div class="flex w-full rounded-(--radius-large) overflow-hidden relative min-h-32">
         <div class="card-base z-10 px-9 py-6 relative w-full ">
             {aboutHtml ? (

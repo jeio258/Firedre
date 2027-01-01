@@ -3,6 +3,7 @@
 
 import type { CloudflareEnv } from "../../types/env";
 import { type MailEnv, renderResetEmail, sendMail } from "../mail";
+import { runDbBatch } from "../utils/dbBatch";
 import { constantTimeEqual } from "../utils/timingSafe";
 import { loadAdminEnv } from "./loadAdminEnv";
 import {
@@ -14,8 +15,32 @@ import {
 export const SIGNUP_CODE_MINUTES = 10;
 /** 同一验证码连续输错达到该次数即作废（删除记录，需重新获取） */
 const CODE_FAIL_LIMIT = 5;
-// 输错计数按 user_id 放进程内存（表不加列）； isolate 重建即清零，代价只是多一轮尝试机会
-const codeFailures = new Map<string, number>();
+// 输错计数按 user_id 放进程内存（表不加列）； isolate 重建即清零，代价只是多一轮尝试机会。
+// 上限 1000 条并按插入顺序淘汰最旧项，防止恶意随机邮箱撑爆 isolate 内存。
+const CODE_FAILURES_MAX = 1000;
+const CODE_FAILURES_SLOT = "__FIREDRE_CODE_FAILURES__";
+const globalFailureStore = globalThis as unknown as Record<
+	string,
+	Map<string, number> | undefined
+>;
+if (!globalFailureStore[CODE_FAILURES_SLOT]) {
+	globalFailureStore[CODE_FAILURES_SLOT] = new Map<string, number>();
+}
+const codeFailures = globalFailureStore[CODE_FAILURES_SLOT] as Map<
+	string,
+	number
+>;
+
+function setCodeFailure(key: string, value: number): void {
+	// 重新插入同时刷新淘汰顺序
+	codeFailures.delete(key);
+	codeFailures.set(key, value);
+	while (codeFailures.size > CODE_FAILURES_MAX) {
+		const oldest = codeFailures.keys().next().value;
+		if (oldest === undefined) break;
+		codeFailures.delete(oldest);
+	}
+}
 export const PASSWORD_MIN_LENGTH = 8;
 export const NAME_MAX_LENGTH = 30;
 export const EMAIL_MAX_LENGTH = 254;
@@ -295,20 +320,20 @@ async function issueSignupVerification(
 		const codeHash = await sha256Hex(code);
 		codeFailures.delete(userId);
 
-		// 同用户同 purpose 只保留最新一条未使用的
-		await db
-			.prepare(
-				"DELETE FROM email_verifications WHERE user_id = ? AND purpose = 'signup' AND used_at IS NULL",
-			)
-			.bind(userId)
-			.run();
-		await db
-			.prepare(
-				`INSERT INTO email_verifications (id, user_id, token_hash, purpose, expires_at)
+		// 同用户同 purpose 只保留最新一条未使用的：删除与插入合并为一个 batch，避免并发签发双活码
+		await runDbBatch(db, [
+			db
+				.prepare(
+					"DELETE FROM email_verifications WHERE user_id = ? AND purpose = 'signup' AND used_at IS NULL",
+				)
+				.bind(userId),
+			db
+				.prepare(
+					`INSERT INTO email_verifications (id, user_id, token_hash, purpose, expires_at)
          VALUES (?, ?, ?, 'signup', datetime('now', '+${SIGNUP_CODE_MINUTES} minutes'))`,
-			)
-			.bind(crypto.randomUUID(), userId, codeHash)
-			.run();
+				)
+				.bind(crypto.randomUUID(), userId, codeHash),
+		]);
 
 		// 失败不抛出：注册以落库为准，可走重发按钮（设计 G.6）
 		const mail = renderVerifyCodeEmail({
@@ -365,36 +390,43 @@ export async function verifySignupCode(
 				.run();
 			return { ok: false, reason: "locked" };
 		}
-		codeFailures.set(userId, fails);
+		setCodeFailure(userId, fails);
 		return { ok: false, reason: "invalid" };
+	}
+
+	// 原子消费作为唯一准入：并发请求只有一个能把 used_at 从 NULL 改掉
+	let claimed = false;
+	try {
+		const result = await db
+			.prepare(
+				`UPDATE email_verifications SET used_at = datetime('now')
+         WHERE id = ? AND purpose = 'signup' AND used_at IS NULL AND expires_at > datetime('now')`,
+			)
+			.bind(row.id)
+			.run();
+		claimed = Number(result.meta?.changes ?? 0) === 1;
+	} catch (e) {
+		console.error("[verify-code] 消费验证码失败:", e);
+		return { ok: false, reason: "invalid" };
+	}
+	if (!claimed) {
+		const expired = await db
+			.prepare(
+				"SELECT id FROM email_verifications WHERE id = ? AND expires_at <= datetime('now')",
+			)
+			.bind(row.id)
+			.first<{ id: string }>();
+		return { ok: false, reason: expired ? "expired" : "invalid" };
 	}
 	codeFailures.delete(userId);
 
-	const fresh = await db
-		.prepare(
-			"SELECT id FROM email_verifications WHERE id = ? AND expires_at > datetime('now')",
-		)
-		.bind(row.id)
-		.first<{ id: string }>();
-	if (!fresh) return { ok: false, reason: "expired" };
-
 	try {
-		const verifyStmt = db
+		await db
 			.prepare(
 				"UPDATE users SET email_verified = 1, updated_at = datetime('now') WHERE id = ?",
 			)
-			.bind(userId);
-		const useStmt = db
-			.prepare(
-				"UPDATE email_verifications SET used_at = datetime('now') WHERE id = ?",
-			)
-			.bind(row.id);
-		if (typeof (db as { batch?: unknown }).batch === "function") {
-			await db.batch([verifyStmt, useStmt]);
-		} else {
-			await verifyStmt.run();
-			await useStmt.run();
-		}
+			.bind(userId)
+			.run();
 	} catch (e) {
 		console.error("[verify-code] 激活失败:", e);
 		return { ok: false, reason: "invalid" };
@@ -435,7 +467,6 @@ export async function resendVerification(
 	}
 }
 
-
 // ---------- 首次初始化站长 ----------
 
 export type BootstrapOutcome =
@@ -454,11 +485,6 @@ export async function bootstrapOwner(
 	_siteOrigin: string,
 	_siteName: string,
 ): Promise<BootstrapOutcome> {
-	const any = await db.prepare("SELECT id FROM users LIMIT 1").first<{
-		id: string;
-	}>();
-	if (any) return { ok: false, reason: "exists", message: "站点已初始化" };
-
 	const email = normalizeEmail(input.email);
 	const name = input.name.trim();
 	if (!isValidEmail(email))
@@ -472,13 +498,18 @@ export async function bootstrapOwner(
 
 	const id = crypto.randomUUID();
 	try {
-		await db
+		// 单条原子写入消除「先查空表再 INSERT」并发窗口，只有第一个事务能插入
+		const result = await db
 			.prepare(
 				`INSERT INTO users (id, email, email_verified, name, password, role)
-         VALUES (?, ?, 1, ?, ?, 'admin')`,
+         SELECT ?, ?, 1, ?, ?, 'admin'
+         WHERE NOT EXISTS (SELECT 1 FROM users)`,
 			)
 			.bind(id, email, name, passwordHash)
 			.run();
+		if (Number(result.meta?.changes ?? 0) !== 1) {
+			return { ok: false, reason: "exists", message: "站点已初始化" };
+		}
 	} catch (e) {
 		console.error("[bootstrap] 创建站长失败:", e);
 		return { ok: false, reason: "invalid", message: "创建失败，请稍后重试" };
@@ -518,19 +549,19 @@ export async function requestPasswordReset(
 			.replace("T", " ")
 			.slice(0, 19);
 
-		await db
-			.prepare(
-				"DELETE FROM email_verifications WHERE user_id = ? AND purpose = 'reset' AND used_at IS NULL",
-			)
-			.bind(user.id)
-			.run();
-		await db
-			.prepare(
-				`INSERT INTO email_verifications (id, user_id, token_hash, purpose, expires_at)
+		await runDbBatch(db, [
+			db
+				.prepare(
+					"DELETE FROM email_verifications WHERE user_id = ? AND purpose = 'reset' AND used_at IS NULL",
+				)
+				.bind(user.id),
+			db
+				.prepare(
+					`INSERT INTO email_verifications (id, user_id, token_hash, purpose, expires_at)
          VALUES (?, ?, ?, 'reset', ?)`,
-			)
-			.bind(crypto.randomUUID(), user.id, tokenHash, expires)
-			.run();
+				)
+				.bind(crypto.randomUUID(), user.id, tokenHash, expires),
+		]);
 
 		const origin = siteOrigin.replace(/\/$/, "");
 		const url = `${origin}/login/?mode=reset&token=${encodeURIComponent(token)}`;
@@ -565,27 +596,45 @@ export async function resetPassword(
 		.first<{ id: string; user_id: string }>();
 	if (!row) return { ok: false, reason: "invalid" };
 
-	const fresh = await db
-		.prepare(
-			"SELECT id FROM email_verifications WHERE id = ? AND expires_at > datetime('now')",
-		)
-		.bind(row.id)
-		.first<{ id: string }>();
-	if (!fresh) return { ok: false, reason: "expired" };
+	let hash: string;
+	try {
+		hash = await hashPassword(newPassword);
+	} catch (e) {
+		console.error("[reset] 密码哈希失败:", e);
+		return { ok: false, reason: "invalid" };
+	}
+
+	// 先原子抢占 token（used_at IS NULL + 未过期），抢占失败一律不得改密
+	let claimed = false;
+	try {
+		const result = await db
+			.prepare(
+				`UPDATE email_verifications SET used_at = datetime('now')
+         WHERE id = ? AND purpose = 'reset' AND used_at IS NULL AND expires_at > datetime('now')`,
+			)
+			.bind(row.id)
+			.run();
+		claimed = Number(result.meta?.changes ?? 0) === 1;
+	} catch (e) {
+		console.error("[reset] 消费重置令牌失败:", e);
+		return { ok: false, reason: "invalid" };
+	}
+	if (!claimed) {
+		const expired = await db
+			.prepare(
+				"SELECT id FROM email_verifications WHERE id = ? AND expires_at <= datetime('now')",
+			)
+			.bind(row.id)
+			.first<{ id: string }>();
+		return { ok: false, reason: expired ? "expired" : "invalid" };
+	}
 
 	try {
-		const hash = await hashPassword(newPassword);
 		await db
 			.prepare(
 				"UPDATE users SET password = ?, updated_at = datetime('now') WHERE id = ?",
 			)
 			.bind(hash, row.user_id)
-			.run();
-		await db
-			.prepare(
-				"UPDATE email_verifications SET used_at = datetime('now') WHERE id = ?",
-			)
-			.bind(row.id)
 			.run();
 	} catch (e) {
 		console.error("[reset] 重置失败:", e);

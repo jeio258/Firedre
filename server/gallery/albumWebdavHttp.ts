@@ -1,6 +1,7 @@
 import type { AlbumWebDavRuntimeOptions } from "../../types/album";
 import type { CloudflareEnv } from "../../types/env";
 import { withRateLimit } from "../utils/rateLimiter";
+import { UserError } from "../utils/userError";
 import {
 	AlbumAccessDeniedError,
 	handleAlbumWebDavFile,
@@ -69,12 +70,10 @@ export async function handleAlbumWebdavHttp(
 	} catch (error) {
 		if (error instanceof AlbumAccessDeniedError)
 			return jsonResponse({ message: error.message }, 403);
-		return jsonResponse(
-			{
-				message: error instanceof Error ? error.message : "WebDAV 代理失败",
-			},
-			500,
-		);
+		if (error instanceof UserError)
+			return jsonResponse({ message: error.message }, 400);
+		console.error("[webdav] 代理内部错误:", error);
+		return jsonResponse({ message: "WebDAV 代理失败" }, 500);
 	}
 }
 
@@ -102,7 +101,8 @@ async function handleWebDavFile(
 	const headers = new Headers({
 		"Content-Type": file.contentType,
 		"Accept-Ranges": "bytes",
-
+		"X-Content-Type-Options": "nosniff",
+		"Content-Security-Policy": "sandbox",
 		"Cache-Control": "private, no-store",
 	});
 	if (file.contentRange) headers.set("Content-Range", file.contentRange);

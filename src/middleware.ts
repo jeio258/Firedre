@@ -7,14 +7,15 @@ import {
 	readIsolateCache,
 	writeIsolateCache,
 } from "@server/utils/isolateCache";
-import { setPlantumlRuntimeConfig } from "@shared/config/plantumlRuntime";
-import { getPlantumlConfig } from "@shared/config/runtime";
+import { getPlantumlConfig, getSiteConfig } from "@shared/config/runtime";
 import { resolvePageFlags } from "@shared/config/runtime/page-flags";
+import { settingsDefaults } from "@shared/config/settings-defaults";
 import { buildHtmlCacheKey } from "./lib/htmlCacheKey";
 
 export interface SettingsLocals {
 	settings: import("@server/settings/service").SettingsView;
 	settingsVersion?: string;
+	plantuml?: import("./types/plantumlConfig").PlantUMLConfig;
 }
 
 // HTML 边缘缓存：s-maxage=180 让 CDN 短暂缓存降 TTFB；
@@ -56,7 +57,39 @@ export const onRequest = defineMiddleware(async (context, next) => {
 	const url = new URL(request.url);
 
 	// 写接口同源校验：Cookie 为 SameSite=Lax 之外的第二道防线
-	if (url.pathname.startsWith("/api/") && !isSameOriginRequest(request)) {
+	let configuredSiteOrigin = getSiteConfig({
+		settings:
+			(context.locals as Partial<SettingsLocals>).settings ?? settingsDefaults,
+	}).site_url;
+	if (
+		url.pathname.startsWith("/api/") &&
+		!["GET", "HEAD", "OPTIONS"].includes(request.method.toUpperCase())
+	) {
+		// API 默认不加载全量 settings，这里按版本缓存 basic 组以取真实站点 origin（零每请求全表读）
+		try {
+			const { getSettingsVersionCached, getSettingsGroup } = await import(
+				"@server/settings/service"
+			);
+			const { cfEnv } = await import("./lib/api");
+			const version = await getSettingsVersionCached(cfEnv);
+			let basic = readIsolateCache<Record<string, unknown>>(
+				"csrf.basic",
+				version,
+			);
+			if (!basic) {
+				basic = await getSettingsGroup(cfEnv, "basic");
+				writeIsolateCache("csrf.basic", version, basic);
+			}
+			configuredSiteOrigin =
+				getSiteConfig({ settings: { basic } }).site_url || configuredSiteOrigin;
+		} catch {
+			// 设置读取失败退回已加载设置/默认值与请求 URL 同源判断
+		}
+	}
+	if (
+		url.pathname.startsWith("/api/") &&
+		!isSameOriginRequest(request, configuredSiteOrigin)
+	) {
 		const blocked = originForbiddenResponse();
 		applySecurityHeaders(blocked.headers);
 		return blocked;
@@ -117,7 +150,9 @@ export const onRequest = defineMiddleware(async (context, next) => {
 		(!url.pathname.startsWith("/api/") &&
 			// 验证页是独立轻量页，不读 settings；跳过全表读取省一次 D1 往返
 			!url.pathname.startsWith("/verify")) ||
-		/^\/api\/(bilibili|mal|vndb\/ulist)\b/.test(url.pathname);
+		/^\/api\/(bilibili|mal|vndb\/ulist|admin\/random-cover)\b/.test(
+			url.pathname,
+		);
 
 	if (needsSiteSettings) {
 		try {
@@ -211,7 +246,10 @@ export const onRequest = defineMiddleware(async (context, next) => {
 		}
 	}
 
-	setPlantumlRuntimeConfig(getPlantumlConfig(context.locals));
+	// PlantUML 配置随请求 locals 传递，不再写入跨请求共享的模块级全局槽
+	(context.locals as SettingsLocals).plantuml = getPlantumlConfig(
+		context.locals,
+	);
 
 	let response = await next();
 

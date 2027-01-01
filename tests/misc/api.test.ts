@@ -164,7 +164,7 @@ describe("CSRF：同源校验与拒绝响应", () => {
 				build("POST", { origin: "null", site: "cross-site" }),
 			),
 		).toBe(false);
-		expect(isSameOriginRequest(build("POST", { origin: "null" }))).toBe(true);
+		expect(isSameOriginRequest(build("POST", { origin: "null" }))).toBe(false);
 		expect(isSameOriginRequest(build("POST"))).toBe(true);
 	});
 

@@ -1,5 +1,6 @@
 import type { CloudflareEnv } from "../../types/env";
 import { sha256Hex } from "../utils/hash";
+import { constantTimeEqual } from "../utils/timingSafe";
 import { loadAdminEnv } from "./loadAdminEnv";
 import { BCRYPT_ROUNDS, verifyPasswordAllowPlaintext } from "./password";
 import {
@@ -174,6 +175,22 @@ export function buildUserSessionCookie(
 	return parts.join("; ");
 }
 
+/** 改密后重签当前会话 Cookie：密码指纹已变化，必须换发新 token 避免本人静默登出 */
+export async function reissueUserSessionCookie(
+	userId: string,
+	role: string,
+	env: UserSessionEnv,
+	request: Request,
+): Promise<string> {
+	const token = await createSessionToken(userId, role, env);
+	return buildUserSessionCookie(
+		token,
+		new URL(request.url).protocol === "https:",
+		true,
+		sessionMaxAge(role),
+	);
+}
+
 export function buildClearUserSessionCookie(secure: boolean) {
 	const parts = [
 		`${USER_SESSION_COOKIE}=`,
@@ -227,7 +244,7 @@ export async function getAuthIdentity(
 	if (row.banned === 1) return null;
 
 	const fp = (await sha256Hex(row.password ?? "")).slice(0, 16);
-	if (!payload.v || payload.v !== fp) return null;
+	if (!payload.v || !constantTimeEqual(payload.v, fp)) return null;
 
 	const { password: _password, perms, ...user } = row;
 	return {

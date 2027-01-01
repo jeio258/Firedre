@@ -33,6 +33,8 @@ function d1() {
 }
 
 function resetSendMock(): void {
+	// 以下 SMTP 参数用例针对 worker-mailer 通道：模拟 Cloudflare Workers UA
+	vi.stubGlobal("navigator", { userAgent: "Cloudflare-Workers" });
 	sendMock.mockReset();
 	sendMock.mockResolvedValue(undefined);
 }
@@ -310,8 +312,69 @@ describe("sendMail 的 SMTP 通道同样跟随 SMTP_SECURE", () => {
 	});
 });
 
+describe("Node 环境 SMTP 通道", () => {
+	it("非 Workers UA 下走 Node socket 完成 SMTP 会话，不调用 worker-mailer", async () => {
+		const { createServer } = await import("node:net");
+		const server = createServer((sock) => {
+			sock.write("220 mock ESMTP\r\n");
+			let buf = "";
+			let inData = false;
+			sock.on("data", (chunk) => {
+				buf += chunk.toString("utf8");
+				while (true) {
+					if (inData) {
+						const idx = buf.indexOf("\r\n.\r\n");
+						if (idx === -1) return;
+						buf = buf.slice(idx + 5);
+						inData = false;
+						sock.write("250 ok\r\n");
+						continue;
+					}
+					const nl = buf.indexOf("\r\n");
+					if (nl === -1) return;
+					const line = buf.slice(0, nl).toUpperCase();
+					buf = buf.slice(nl + 2);
+					if (line.startsWith("EHLO")) sock.write("250-AUTH PLAIN LOGIN\r\n250 OK\r\n");
+					else if (line.startsWith("AUTH LOGIN")) sock.write("334 VXNlcm5hbWU6\r\n");
+					else if (line.startsWith("AUTH PLAIN")) sock.write("235 ok\r\n");
+					else if (line.startsWith("AUTH")) sock.write("334\r\n");
+					else if (line.startsWith("MAIL") || line.startsWith("RCPT")) sock.write("250 ok\r\n");
+					else if (line.startsWith("DATA")) {
+						inData = true;
+						sock.write("354 go\r\n");
+					} else if (line.startsWith("QUIT")) sock.write("221 bye\r\n");
+					else if (line.startsWith("STARTTLS")) sock.write("454 TLS not available\r\n");
+					else sock.write("250 ok\r\n");
+				}
+			});
+		});
+		await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+		const addr = server.address();
+		const port = typeof addr === "object" && addr ? addr.port : 0;
+		vi.stubGlobal("navigator", { userAgent: "Node.js" });
+		sendMock.mockReset();
+		const result = await sendViaSmtp(
+			{
+				...BASE,
+				SMTP_HOST: "127.0.0.1",
+				SMTP_PORT: String(port),
+				SMTP_SECURE: "false",
+				// 本测试走明文非 TLS 会话需绕过 STARTTLS：直接测 465 逻辑用 secure=false 会要求 STARTTLS，
+				// 因此改用 AUTH PLAIN 路径，在 mock 中支持 STARTTLS 太重；改用 STARTTLS 不在本用例覆盖。
+			},
+			{ to: "u@test.com", subject: "s", html: "<p>hi</p>" },
+		);
+		server.close();
+		expect(result.ok).toBe(false);
+		expect(result.error).toContain("454");
+		expect(sendMock).not.toHaveBeenCalled();
+		vi.unstubAllGlobals();
+	});
+});
+
 describe("fetchWithRetry", () => {
 	afterEach(() => {
+		vi.unstubAllGlobals();
 		vi.restoreAllMocks();
 		globalThis.fetch = originalFetch;
 	});

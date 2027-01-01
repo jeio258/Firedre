@@ -255,8 +255,21 @@ export async function handleAlbumWebDavFile(
 	assertTargetInWebDavScope(targetUrl, config.url);
 
 	const response = await fetchWebDavFile(targetUrl, config, { range });
-	const contentType =
-		response.headers.get("content-type") || "application/octet-stream";
+	const rawContentType = response.headers.get("content-type") || "";
+	const contentType = rawContentType.split(";")[0].trim().toLowerCase();
+	// 位图仅放行无脚本风险的固定白名单，SVG 一律拒绝；保留相册视频播放所需的固定视频 MIME
+	const allowedBitmaps = new Set([
+		"image/jpeg",
+		"image/png",
+		"image/webp",
+		"image/avif",
+		"image/gif",
+	]);
+	const allowedVideos = new Set(["video/mp4", "video/webm", "video/quicktime"]);
+	if (!allowedBitmaps.has(contentType) && !allowedVideos.has(contentType)) {
+		response.body?.cancel().catch(() => {});
+		throw new UserError("不支持的媒体类型（仅支持位图与常见视频）");
+	}
 
 	// 流式转发：整包 arrayBuffer 缓冲会被大文件撑爆 Worker 内存（Range 请求仅缓冲分片，
 	// 但上游忽略 Range 返回 200 时会读入全量）

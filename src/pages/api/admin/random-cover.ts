@@ -1,4 +1,5 @@
 import { canWritePosts } from "@server/auth/perms";
+import { isSafeProxyTarget, resolveSafeRedirect } from "@server/utils/safeUrl";
 import { getCoverConfig } from "@shared/config/runtime";
 import type { APIRoute } from "astro";
 import {
@@ -12,26 +13,52 @@ import {
 export const prerender = false;
 
 const FETCH_TIMEOUT_MS = 8000;
+const MAX_REDIRECTS = 3;
+
+function isSafeCoverApi(raw: string): URL | null {
+	try {
+		const url = new URL(raw);
+		if (url.protocol !== "https:" || !isSafeProxyTarget(url)) return null;
+		return url;
+	} catch {
+		return null;
+	}
+}
 
 /**
  * 逐个尝试配置里的随机图 API，返回最终图片地址。
- * 由服务端解析：部分图源（如 dmoe.cc）不返回 CORS 头，浏览器端 fetch 会被拦；
- * 302 跳转在服务端 follow 后可用 res.url 拿到最终地址。
+ * 手动逐跳跟随重定向，每一跳都重新做 https + SSRF 目标校验，防止跳向私网/元数据地址。
  */
 async function resolveRandomCover(urls: string[]): Promise<string> {
 	for (const api of urls) {
+		const initial = isSafeCoverApi(api);
+		if (!initial) continue;
+		let current: URL = initial;
 		try {
-			const res = await fetch(api, {
-				redirect: "follow",
-				headers: { Accept: "image/*,*/*;q=0.8" },
-				signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-			});
-			const type = res.headers.get("content-type") || "";
-			if (res.ok && type.startsWith("image/")) {
+			for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+				const res = await fetch(current, {
+					redirect: "manual",
+					headers: { Accept: "image/*,*/*;q=0.8" },
+					signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+				});
+				if (res.status >= 300 && res.status < 400) {
+					res.body?.cancel();
+					const location = res.headers.get("location");
+					const next = location ? resolveSafeRedirect(current, location) : null;
+					if (!next) break;
+					current = next;
+					continue;
+				}
+				const type = (res.headers.get("content-type") || "")
+					.split(";")[0]
+					.trim()
+					.toLowerCase();
 				res.body?.cancel();
-				return res.url || api;
+				if (res.ok && type.startsWith("image/") && type !== "image/svg+xml") {
+					return current.href;
+				}
+				break;
 			}
-			res.body?.cancel();
 		} catch {
 			// 该 API 不可用，试下一个
 		}

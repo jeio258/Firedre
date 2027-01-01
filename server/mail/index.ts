@@ -18,6 +18,26 @@ export {
 
 export type MailProvider = "smtp" | "brevo" | "none";
 
+const LOCAL_DEV_ENVIRONMENTS = new Set(["local", "dev", "development"]);
+
+/** 日志正文脱敏：URL 查询参数与 token/code 参数一律掩码，保留链接结构供本地排查 */
+function maskBodyForLog(html: string): string {
+	return stripHtmlForLog(html)
+		.replace(/https?:\/\/[^\s"'<>]+/g, (raw) => {
+			try {
+				const url = new URL(raw);
+				for (const key of [...url.searchParams.keys()]) {
+					url.searchParams.set(key, "***");
+				}
+				if (url.hash) url.hash = "***";
+				return url.toString();
+			} catch {
+				return "[url]";
+			}
+		})
+		.replace(/\b(token|code)=([^&\s]+)/gi, "$1=***");
+}
+
 /** 显式 MAIL_PROVIDER 优先；否则按已配置的凭据推断（SMTP 优先于 Brevo） */
 export function resolveMailProvider(env: MailEnv): MailProvider {
 	const explicit = env.MAIL_PROVIDER?.trim().toLowerCase();
@@ -109,8 +129,8 @@ export function explainMailError(raw: string): string {
  * SMTP 通道失败时最多尝试 4 次：未显式设置 SMTP_SECURE 时在 SMTP_PORT 与互补端口间轮换
  * （587 配 465、其余配 587，换一条出站路径），显式设置时原地重试；
  * 每次尝试的 TLS 方式都由 resolveSmtpSecure 判定，与后台摘要同源。
- * - ENVIRONMENT 非 prod：只打日志（含验证链接），便于本地取链接；
- * - 未配置任何 provider：同样只打日志并返回 ok；
+ * - ENVIRONMENT 非 prod：只打日志跳过真发；仅明确本地开发（local/dev/development）打印脱敏正文；
+ * - 未配置任何 provider：打配置告警并返回 ok，仅本地开发打印脱敏正文；
  * - 生产：按 MAIL_PROVIDER（默认按凭据推断）走 SMTP 或 Brevo。
  */
 export async function sendMail(
@@ -121,14 +141,18 @@ export async function sendMail(
 	const envTag = env.ENVIRONMENT?.trim();
 
 	if (envTag && envTag !== "prod" && envTag !== "production") {
-		console.log(
-			"[mail:dev skip]",
-			input.to,
-			"|",
-			input.subject,
-			"|",
-			stripHtmlForLog(input.html),
-		);
+		if (LOCAL_DEV_ENVIRONMENTS.has(envTag.toLowerCase())) {
+			console.log(
+				"[mail:dev skip]",
+				input.to,
+				"|",
+				input.subject,
+				"|",
+				maskBodyForLog(input.html),
+			);
+		} else {
+			console.log("[mail:dev skip]", input.to, `| ENVIRONMENT=${envTag}`);
+		}
 		await logMail(
 			db,
 			input.to,
@@ -147,7 +171,9 @@ export async function sendMail(
 			"| 缺失:",
 			describeMailConfig(env).missing.join("、"),
 		);
-		console.log("[mail:not configured:body]", stripHtmlForLog(input.html));
+		if (envTag && LOCAL_DEV_ENVIRONMENTS.has(envTag.toLowerCase())) {
+			console.log("[mail:not configured:body]", maskBodyForLog(input.html));
+		}
 		await logMail(db, input.to, input.subject, "not_configured");
 		return { ok: true, skipped: true, reason: "not_configured" };
 	}
