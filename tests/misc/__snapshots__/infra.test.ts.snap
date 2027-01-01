@@ -339,6 +339,11 @@ exports[`flattenSettingsDefaults 输出契约稳定性 > 输出与历史快照�
       {
         "enable": true,
         "showOnPostPage": true,
+        "type": "profile",
+      },
+      {
+        "enable": true,
+        "showOnPostPage": true,
         "type": "announcement",
       },
       {
@@ -370,12 +375,12 @@ exports[`flattenSettingsDefaults 输出契约稳定性 > 输出与历史快照�
       {
         "enable": true,
         "showOnPostPage": true,
-        "type": "stats",
-      },
-      {
-        "enable": true,
-        "showOnPostPage": true,
-        "type": "profile",
+        "specificConfig": {
+          "siteInfo": {
+            "unknownBuildPlatform": "Unknown CI",
+          },
+        },
+        "type": "siteInfo",
       },
       {
         "enable": true,

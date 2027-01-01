@@ -246,6 +246,11 @@ export const appearanceDefaults = {
 		],
 		mobileBottomComponents: [
 			{
+				type: "profile",
+				enable: true,
+				showOnPostPage: true,
+			},
+			{
 				type: "announcement",
 				enable: true,
 				showOnPostPage: true,
@@ -277,14 +282,14 @@ export const appearanceDefaults = {
 				},
 			},
 			{
-				type: "stats",
+				type: "siteInfo",
 				enable: true,
 				showOnPostPage: true,
-			},
-			{
-				type: "profile",
-				enable: true,
-				showOnPostPage: true,
+				specificConfig: {
+					siteInfo: {
+						unknownBuildPlatform: "Unknown CI",
+					},
+				},
 			},
 			{
 				type: "hitokoto",
